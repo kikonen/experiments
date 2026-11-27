@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pelican Cyclist — animated kinematic study</title>
+<style>
+  :root{ --paper:#F5F2EB; --ink:#1B2023; --muted:#736F67; --line:#E0D9CD; --accent:#C2532E; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:26px 20px 44px}
+  h1{font-size:19px;margin:0 0 4px}
+  .sub{margin:0 0 16px;color:var(--muted);font-size:13.5px}
+  .panel{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;margin-bottom:12px}
+  .field{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+  .field input[type=range]{width:120px;accent-color:var(--accent)}
+  button{font:inherit;font-size:13px;padding:6px 12px;border:1px solid var(--line);
+         border-radius:8px;background:#FFFDF8;color:var(--ink);cursor:pointer}
+  button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+  .stats{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 14px;
+         font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--muted)}
+  .stats b{color:var(--ink);font-weight:600}
+  svg{display:block;width:100%;background:#FBF9F4;border:1px solid var(--line);border-radius:12px}
+  .notes{margin-top:14px;font-size:13.5px;color:var(--muted)}
+  .notes ul{margin:6px 0 0;padding-left:18px}
+  kbd{font-family:ui-monospace,monospace;font-size:11.5px;border:1px solid var(--line);
+      border-radius:6px;padding:1px 6px;background:#FFFDF8}
+  code{font-family:ui-monospace,monospace;font-size:12.5px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Pelican Cyclist</h1>
+  <p class="sub">One file, no dependencies. Legs and wing are live two-link IK chains, the ground scrolls at
+     exactly ωR so rolling is never faked, and the scene runs in four parallax planes.</p>
+
+  <div class="panel">
+    <label class="field">cadence <input id="cad" type="range" min="40" max="140" value="90"></label>
+    <label class="field">motion scale <input id="ms" type="range" min="0.05" max="1" step="0.01" value="0.30"></label>
+    <button id="runb" aria-pressed="true">pause</button>
+    <button id="ikb" aria-pressed="false">kinematics</button>
+    <button id="helmb" aria-pressed="true">helmet</button>
+    <button id="bellb">ring bell</button>
+  </div>
+
+  <p class="stats" id="stats"></p>
+
+  <svg id="scene" viewBox="0 0 1000 500" role="img" aria-label="Animated pelican riding a bicycle">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#EDF1F0"/><stop offset="1" stop-color="#F5F2EB"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="notes">
+    <strong>How it moves</strong>
+    <ul>
+      <li><code>requestAnimationFrame</code>, dt-based — no CSS keyframes, every joint is solved per frame.</li>
+      <li>Legs: two-link IK (femur/tibia) driven by the crank; knee from the cosine rule, solved on the side where the knee leads. The far leg runs 180° out of phase.</li>
+      <li>Wing: a second IK chain anchored to the handlebar, with an occasional pump.</li>
+      <li>Rolling: wheel angle advances by v/R and the ground by v, so the contact patch never slips.</li>
+      <li>Parallax: hills 0.14 / treeline 0.35 / poles 0.55 / road 1.0 / foreground 1.12.</li>
+      <li>Seeded RNG for the scenery, so the scene is identical on every reload.</li>
+    </ul>
+    <p>Keys: <kbd>space</kbd> pause · <kbd>k</kbd> kinematics · <kbd>h</kbd> helmet · <kbd>b</kbd> bell</p>
+  </div>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('scene');
+  var stats = document.getElementById('stats');
+  function put(p, tag, a){
+    var n = document.createElementNS(NS, tag);
+    if (a) for (var k in a) n.setAttribute(k, a[k]);
+    p.appendChild(n); return n;
+  }
+
+  /* ---------- geometry, in scene pixels ---------- */
+  var W = 1000, H = 500, GROUND = 418, R = 54, PPM = 185;   // PPM = model scale, px per metre
+  var BB   = {x:376, y:368};          // bottom bracket
+  var AR   = {x:300, y:364}, AF = {x:490, y:364};
+  var SC   = {x:356, y:262}, HT = {x:464, y:298};
+  var BAR  = {x:489, y:281};
+  var HIP  = {x:366, y:244}, SHO = {x:392, y:232}, NECK = {x:414, y:212}, HEAD = {x:448, y:190};
+  var CRANK = 27, RING = 22, COG = 9, RATIO = 3.2;          // gear: 48/15
+  var FEM = 70, TIB = 84, HUM = 56, ULN = 56;
+  var INK = '#262B2F', PLUM = '#EBE6DD', PLUM2 = '#E1DACD', LEGC = '#B79E86';
+
+  function rng(seed){
+    return function(){
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  var rand = rng(1337);
+
+  put(svg, 'rect', {x:0, y:0, width:W, height:H, fill:'url(#sky)'});
+
+  /* ---------- parallax planes ---------- */
+  var planes = [];
+  function plane(parallax){ var g = put(svg, 'g', {}); planes.push({g:g, p:parallax}); return g; }
+  function hill(g, period, baseY, amp, phase, fill){
+    var d = 'M0 ' + H;
+    for (var x = 0; x <= 2*W; x += period/8){
+      var y = baseY - amp*(0.55 + 0.45*Math.sin(2*Math.PI*x/period + phase));
+      d += ' L' + x.toFixed(1) + ' ' + y.toFixed(1);
+    }
+    put(g, 'path', {d: d + ' L' + (2*W) + ' ' + H + ' Z', fill: fill});
+  }
+
+  var gFar = plane(0.14), gMid = plane(0.22), gTrees = plane(0.35),
+      gPoles = plane(0.55), gRoad = plane(1.0), gFore = plane(1.12), gClouds = plane(0.10);
+
+  hill(gFar, 250, 360, 26, 0.4, '#D9DFD6');
+  hill(gMid, 200, 384, 18, 1.9, '#CBD4C6');
+  hill(gTrees, 125, 404, 9, 3.3, '#B8C3B2');
+
+  /* sun */
+  var gSun = put(svg, 'g', {});
+  var rays = put(gSun, 'g', {fill:'none', stroke:'#E7D4B3', 'stroke-width':2});
+  for (var i = 0; i < 12; i++){
+    var a = i*Math.PI/6;
+    put(rays, 'line', {x1:868+34*Math.cos(a), y1:96+34*Math.sin(a),
+                       x2:868+44*Math.cos(a), y2:96+44*Math.sin(a)});
+  }
+  put(gSun, 'circle', {cx:868, cy:96, r:24, fill:'#F0E1C2'});
+
+  /* trees */
+  for (var i = 0; i < 9; i++){
+    var tx = Math.floor(rand()*W), ty = 404, s = 0.8 + rand()*0.6;
+    (function(x, y, s){
+      for (var copy = 0; copy < 2; copy++){
+        var px = x + copy*W, g = put(gTrees, 'g', {});
+        put(g, 'line', {x1:px, y1:y, x2:px, y2:y-24*s, stroke:'#8E9B8C', 'stroke-width':2});
+        put(g, 'path', {d:'M'+(px-15*s)+' '+(y-22*s)+' C'+(px-17*s)+' '+(y-46*s)+' '+(px+17*s)+' '+(y-46*s)+' '+(px+15*s)+' '+(y-22*s)+' Z', fill:'#B4C1AF'});
+      }
+    })(tx, ty, s);
+  }
+
+  /* poles + wires */
+  for (var x = 0; x < 2*W; x += 250)
+    put(gPoles, 'path', {d:'M'+x+' 300 Q'+(x+125)+' 306 '+(x+250)+' 300', fill:'none', stroke:'#A6B1A4', 'stroke-width':1.2});
+  for (var x = 0; x < 2*W; x += 250){
+    put(gPoles, 'line', {x1:x, y1:300, x2:x, y2:404, stroke:'#98A396', 'stroke-width':2.2});
+    put(gPoles, 'line', {x1:x-13, y1:306, x2:x+13, y2:306, stroke:'#98A396', 'stroke-width':1.4});
+  }
+
+  /* clouds */
+  var clouds = [];
+  for (var i = 0; i < 6; i++){
+    var cx0 = rand()*W, cy = 62 + rand()*88, cs = 0.6 + rand()*0.8, sp = 8 + rand()*14;
+    var g = put(gClouds, 'g', {fill:'#E9E5DC'});
+    put(g, 'ellipse', {cx:0, cy:0, rx:34*cs, ry:10*cs});
+    put(g, 'ellipse', {cx:16*cs, cy:-7*cs, rx:22*cs, ry:9*cs});
+    clouds.push({e:g, x:cx0, y:cy, sp:sp});
+  }
+  /* distant flock */
+  var flock = [];
+  for (var i = 0; i < 5; i++){
+    var e = put(gClouds, 'path', {d:'M0 0 L7 -4 L14 0', fill:'none', stroke:'#A9B2A8', 'stroke-width':1.6});
+    flock.push({e:e, x:rand()*W, y:120 + rand()*60, sp:22 + rand()*14});
+  }
+
+  /* road */
+  put(gRoad, 'rect', {x:0, y:GROUND, width:2*W, height:H-GROUND, fill:'#D7D1C5'});
+  put(gRoad, 'line', {x1:0, y1:GROUND, x2:2*W, y2:GROUND, stroke:'#B6AF A3'.replace(' ',''), 'stroke-width':2});
+  for (var x = 0; x < W; x += 140)
+    for (var c = 0; c < 2; c++)
+      put(gRoad, 'rect', {x:x + c*W, y:450, width:66, height:6, rx:3, fill:'#C3BCAF'});
+
+  /* foreground verge */
+  put(gFore, 'rect', {x:0, y:486, width:2*W, height:H-486, fill:'#C6D1BF'});
+  for (var x = 0; x < W; x += 34){
+    var jx = x + rand()*22;
+    for (var c = 0; c < 2; c++){
+      put(gFore, 'path', {d:'M'+(jx+c*W)+' 486 L'+(jx+c*W+4)+' 476 M'+(jx+c*W+7)+' 486 L'+(jx+c*W+11)+' 478',
+                          fill:'none', stroke:'#A9B7A2', 'stroke-width':1.6});
+      put(gFore, 'circle', {cx:jx+c*W+18, cy:492, r:2.2, fill:'#BDB7AA'});
+    }
+  }
+
+  var gDust = put(svg, 'g', {});
+  var shadow = put(svg, 'ellipse', {cx:395, cy:420, rx:120, ry:9, fill:'#CFC8BB'});
+  var gStreaks = put(svg, 'g', {fill:'none', stroke:'#C6C0B4', 'stroke-width':1.2});
+
+  /* ---------- rig ---------- */
+  var gRig = put(svg, 'g', {});
+  var gFarLeg = put(gRig, 'g', {});
+  var gBike = put(gRig, 'g', {});
+  var gBird = put(gRig, 'g', {});
+  var gNearLeg = put(gRig, 'g', {});
+
+  /* bike */
+  function tube(p1, p2, w){
+    put(gBike, 'line', {x1:p1.x, y1:p1.y, x2:p2.x, y2:p2.y, stroke:'#2F6A72',
+                        'stroke-width':w, 'stroke-linecap':'round'});
+  }
+  tube(BB, AR, 3.4); tube(BB, SC, 4.4); tube(SC, HT, 3.8); tube(BB, HT, 4.4);
+  tube(HT, {x:474, y:324}, 4.4); tube({x:474, y:324}, AF, 3.4); tube(SC, AR, 3.0);
+  tube(SC, {x:353, y:254}, 3.0);
+  put(gBike, 'path', {d:'M340 254 L366 254 C372 254 372 250 366 250 L344 248 C338 248 336 250 340 254 Z',
+                      fill:'#2F6A72', stroke:INK, 'stroke-width':1.8});
+  put(gBike, 'path', {d:'M'+BAR.x+' '+BAR.y+' L504 283 C511 285 512 293 509 301',
+                      fill:'none', stroke:'#2F6A72', 'stroke-width':3.4, 'stroke-linecap':'round'});
+  put(gBike, 'line', {x1:HT.x, y1:HT.y, x2:BAR.x, y2:BAR.y, stroke:'#2F6A72', 'stroke-width':3.2});
+  var bell = put(gBike, 'g', {});
+  put(bell, 'circle', {cx:497, cy:277, r:5, fill:'#C2532E', stroke:INK, 'stroke-width':1.4});
+  put(bell, 'line', {x1:497, y1:277, x2:497, y2:283, stroke:INK, 'stroke-width':1.2});
+  var ping = put(bell, 'g', {fill:'none', stroke:'#C2532E', 'stroke-width':1.4});
+  var ping1 = put(ping, 'path', {d:'M8 -4 A10 10 0 0 1 12 6'});
+  var ping2 = put(ping, 'path', {d:'M14 -8 A17 17 0 0 1 19 9'});
+  /* bottle in cage */
+  put(gBike, 'path', {d:'M366 306 L378 306 L378 326 L366 326 Z', fill:'#DCD6CA', stroke:INK,
+                      'stroke-width':1.4, 'stroke-linejoin':'round'});
+  put(gBike, 'path', {d:'M366 310 L378 310 M366 320 L378 320', fill:'none', stroke:'#8F887C', 'stroke-width':1.2});
+
+  var chain = put(gBike, 'path', {d:'M'+AR.x+' '+(AR.y-COG)+' L'+(BB.x-4)+' '+(BB.y-RING)+
+                                  ' M'+AR.x+' '+(AR.y+COG)+' L'+(BB.x-6)+' '+(BB.y+RING),
+                                  fill:'none', stroke:'#7C858B', 'stroke-width':3, 'stroke-dasharray':'4 4'});
+
+  function wheel(c){
+    var g = put(gBike, 'g', {transform:'translate(' + c.x + ',' + c.y + ')'});
+    put(g, 'circle', {r:R, fill:'none', stroke:'#2E3338', 'stroke-width':6});
+    put(g, 'circle', {r:R-7, fill:'none', stroke:'#B9C0C4', 'stroke-width':2});
+    var spin = put(g, 'g', {});
+    for (var i = 0; i < 14; i++){
+      var a = i*Math.PI/7;
+      put(spin, 'line', {x1:0, y1:0, x2:(R-8)*Math.cos(a), y2:(R-8)*Math.sin(a),
+                         stroke:'#949CA0', 'stroke-width':1.2});
+    }
+    put(spin, 'circle', {cx:R-9, cy:0, r:2, fill:'#737B81'});
+    put(g, 'circle', {r:4.5, fill:'#6C747A'});
+    return spin;
+  }
+  var spinR = wheel(AR), spinF = wheel(AF);
+  var cassette = put(gBike, 'g', {transform:'translate(' + AR.x + ',' + AR.y + ')'});
+  put(cassette, 'circle', {r:COG, fill:'none', stroke:'#7C858B', 'stroke-width':2});
+
+  var gBB = put(gBike, 'g', {transform:'translate(' + BB.x + ',' + BB.y + ')'});
+  var gRing = put(gBB, 'g', {});
+  put(gRing, 'circle', {r:RING, fill:'none', stroke:'#7C858B', 'stroke-width':2});
+  for (var i = 0; i < 14; i++){
+    var a = i*Math.PI/7;
+    put(gRing, 'circle', {cx:RING*Math.cos(a), cy:RING*Math.sin(a), r:1.4, fill:'#7C858B'});
+  }
+  put(gBB, 'circle', {r:4, fill:'#7C858B'});
+  var crankFar = put(gBB, 'g', {}), crankNear = put(gBB, 'g', {});
+  put(crankFar, 'line', {x1:0, y1:0, x2:CRANK, y2:0, stroke:'#8B9499', 'stroke-width':3.4});
+  put(crankNear, 'line', {x1:0, y1:0, x2:CRANK, y2:0, stroke:'#5F686D', 'stroke-width':4});
+  var pedalFar = put(crankFar, 'g', {}), pedalNear = put(crankNear, 'g', {});
+  put(pedalFar, 'rect', {x:-7, y:-1.5, width:14, height:3, rx:1.5, fill:'#8B9499'});
+  put(pedalNear, 'rect', {x:-7, y:-2, width:14, height:4, rx:1.5, fill:'#5F686D'});
+
+  /* pelican */
+  put(gBird, 'path', {d:'M324 236 C322 208 342 190 370 188 C398 186 418 200 422 214 C426 228 412 244 390 248 C362 253 336 248 324 236 Z',
+                      fill:PLUM, stroke:INK, 'stroke-width':2.2});
+  var tail = put(gBird, 'g', {});
+  for (var i = 0; i < 4; i++){
+    var a = 190 + i*11;
+    var rad = a*Math.PI/180, len = 26 - i*2;
+    put(tail, 'path', {d:'M326 238 L' + (326 + len*Math.cos(rad)).toFixed(1) + ' ' + (238 + len*Math.sin(rad)).toFixed(1),
+                       fill:'none', stroke:INK, 'stroke-width':3.2, 'stroke-linecap':'round'});
+  }
+  var neckO = put(gBird, 'path', {fill:'none', stroke:INK, 'stroke-width':17, 'stroke-linecap':'round'});
+  var neckF = put(gBird, 'path', {fill:'none', stroke:PLUM, 'stroke-width':13, 'stroke-linecap':'round'});
+  var gHead = put(gBird, 'g', {});
+  put(gHead, 'path', {d:'M-18 -4 C-16 -13 4 -15 12 -8 C14 -2 12 8 2 10 C-10 11 -19 6 -18 -4 Z',
+                      fill:PLUM, stroke:INK, 'stroke-width':2.2});
+  put(gHead, 'path', {d:'M5 -4 L79 14 L75 19 L7 -1 Z', fill:'#E4B47C', stroke:INK,
+                      'stroke-width':2, 'stroke-linejoin':'round'});
+  var pouch = put(gHead, 'path', {fill:'#EFC98D', stroke:INK, 'stroke-width':2});
+  put(gHead, 'circle', {cx:0, cy:-4, r:5, fill:INK});
+  put(gHead, 'circle', {cx:1.6, cy:-5.6, r:1.6, fill:'#F4F1EA'});
+  var lid = put(gHead, 'ellipse', {cx:0, cy:-4, rx:5.5, ry:0, fill:PLUM2, stroke:INK, 'stroke-width':1.4});
+  put(gHead, 'line', {x1:16, y1:-1, x2:58, y2:9, stroke:INK, 'stroke-width':1.1, opacity:0.4});
+  var helmet = put(gHead, 'g', {});
+  put(helmet, 'path', {d:'M-17 -7 C-13 -16 5 -17 10 -8 L-17 -7 Z', fill:'#C2532E', stroke:INK, 'stroke-width':1.8});
+  put(helmet, 'path', {d:'M-12 -12 L-4 -11 M-4 -14 L4 -12', fill:'none', stroke:INK, 'stroke-width':1.2});
+
+  var wingFill = put(gBird, 'path', {fill:PLUM2, stroke:INK, 'stroke-width':2.2, 'stroke-linejoin':'round'});
+  var wingFeathers = put(gBird, 'path', {fill:'none', stroke:INK, 'stroke-width':1.2, opacity:0.55});
+
+  function leg(parent, w, color){
+    var g = put(parent, 'g', {});
+    var o = put(g, 'path', {fill:'none', stroke:INK, 'stroke-width':w+3.2, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
+    var f = put(g, 'path', {fill:'none', stroke:color, 'stroke-width':w, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
+    var foot = put(g, 'g', {});
+    put(foot, 'path', {d:'M-5 -6 L3 -4 L13 -3 M3 -4 L11 -6 M3 -4 L9 -1', fill:'none', stroke:color,
+                       'stroke-width':w*0.45, 'stroke-linecap':'round'});
+    return {o:o, f:f, foot:foot, w:w};
+  }
+  var nearLeg = leg(gNearLeg, 12, LEGC);
+  var farLeg = leg(gFarLeg, 11, '#C2B7A5');
+
+  /* IK overlay */
+  var gIk = put(svg, 'g', {fill:'none', stroke:'#C2532E', 'stroke-width':1.4});
+  var ikLeg = put(gIk, 'polyline', {}), ikWing = put(gIk, 'polyline', {});
+  var ikPedal = put(gIk, 'circle', {r:CRANK, 'stroke-dasharray':'3 3', opacity:0.7});
+  var j1 = put(gIk, 'circle', {r:3.4}), j2 = put(gIk, 'circle', {r:3.4}), j3 = put(gIk, 'circle', {r:3.4});
+  var contact = put(gIk, 'circle', {cx:AR.x, cy:GROUND, r:3.4});
+  var contactTxt = put(gIk, 'text', {x:AR.x+12, y:GROUND+16, 'font-family':'ui-monospace,Menlo,monospace',
+                                     'font-size':11, fill:'#C2532E', stroke:'none'});
+  contactTxt.textContent = 'v = \u03C9R';
+  gIk.style.display = 'none';
+
+  /* particles */
+  var dust = [], streaks = [];
+  for (var i = 0; i < 24; i++) dust.push({e:put(gDust, 'circle', {r:2.2, fill:'#C3BCB0'}), life:0});
+  for (var i = 0; i < 10; i++) streaks.push({e:put(gStreaks, 'line', {}), life:0});
+
+  /* ---------- solver ---------- */
+  function ik(ax, ay, bx, by, l1, l2, side){
+    var dx = bx-ax, dy = by-ay, raw = Math.sqrt(dx*dx + dy*dy);
+    var d = Math.min(l1+l2-0.5, Math.max(Math.abs(l1-l2)+0.5, raw));
+    var base = Math.atan2(dy, dx);
+    var ca = (d*d + l1*l1 - l2*l2)/(2*d*l1);
+    var ang = base + side*Math.acos(Math.max(-1, Math.min(1, ca)));
+    return {x: ax + l1*Math.cos(ang), y: ay + l1*Math.sin(ang)};
+  }
+  var S = {t:0, scroll:0, dist:0, revs:0, crank:0, wheel:0, cadence:90, scale:0.30,
+           running:true, showIK:false, helmet:true, nextBlink:2.4, blink:0, flapT:0, bellT:0, kneeLead:0};
+
+  function drawLeg(L, hip, ped, l1, l2, side){
+    var k = ik(hip.x, hip.y, ped.x, ped.y, l1, l2, side);
+    var d = 'M' + hip.x.toFixed(1) + ' ' + hip.y.toFixed(1) + ' L' + k.x.toFixed(1) + ' ' + k.y.toFixed(1) +
+            ' L' + ped.x.toFixed(1) + ' ' + ped.y.toFixed(1);
+    L.o.setAttribute('d', d); L.f.setAttribute('d', d);
+    var a = Math.atan2(ped.y-k.y, ped.x-k.x) * 180/Math.PI;
+    L.foot.setAttribute('transform', 'translate(' + ped.x.toFixed(1) + ',' + ped.y.toFixed(1) +
+                            ') rotate(' + (Math.max(-28, Math.min(28, a-90))).toFixed(1) + ')');
+    return k;
+  }
+
+  function render(dt){
+    S.t += dt;
+    var omega = 2*Math.PI*S.cadence/60;            // true crank rad/s
+    var wheelOmega = omega*RATIO;                  // true wheel rad/s
+    var vPx = wheelOmega*R*S.scale;                // screen scroll px/s
+    var cA = S.crank, wA = S.wheel;
+    var bob = 2.4*Math.sin(2*cA + 0.8) + 0.7*Math.sin(cA);
+    var pitch = 1.7*Math.sin(2*cA + 1.4);
+    var r1 = pitch*Math.PI/180;
+
+    function anchor(p){
+      return {x: HIP.x + (p.x-HIP.x)*Math.cos(r1) - (p.y-HIP.y)*Math.sin(r1),
+              y: HIP.y + (p.x-HIP.x)*Math.sin(r1) + (p.y-HIP.y)*Math.cos(r1)};
+    }
+    var hipA = anchor(HIP), shoA = anchor(SHO), neckA = anchor(NECK);
+
+    var birdT = 'translate(0,' + bob.toFixed(1) + ') rotate(' + pitch.toFixed(1) + ',' + HIP.x + ',' + HIP.y + ')';
+    gBird.setAttribute('transform', birdT);
+    gNearLeg.setAttribute('transform', 'translate(0,' + bob.toFixed(1) + ')');
+    gFarLeg.setAttribute('transform', 'translate(0,' + bob.toFixed(1) + ')');
+
+    /* crank + wheels */
+    crankNear.setAttribute('transform', 'rotate(' + (cA*180/Math.PI).toFixed(1) + ')');
+    crankFar.setAttribute('transform', 'rotate(' + ((cA+Math.PI)*180/Math.PI).toFixed(1) + ')');
+    pedalNear.setAttribute('transform', 'rotate(' + (-cA*180/Math.PI).toFixed(1) + ')');
+    pedalFar.setAttribute('transform', 'rotate(' + (-(cA+Math.PI)*180/Math.PI).toFixed(1) + ')');
+    gRing.setAttribute('transform', 'rotate(' + (cA*180/Math.PI).toFixed(1) + ')');
+    cassette.setAttribute('transform', 'translate(' + AR.x + ',' + AR.y + ') rotate(' + (wA*180/Math.PI).toFixed(1) + ')');
+    chain.setAttribute('stroke-dashoffset', (-S.t*omega*RING*S.scale).toFixed(1));
+    spinR.setAttribute('transform', 'rotate(' + (wA*180/Math.PI).toFixed(1) + ')');
+    spinF.setAttribute('transform', 'rotate(' + (wA*180/Math.PI).toFixed(1) + ')');
+
+    /* legs */
+    var pedN = {x: BB.x + CRANK*Math.cos(cA), y: BB.y + CRANK*Math.sin(cA)};
+    var pedF = {x: BB.x + CRANK*Math.cos(cA+Math.PI), y: BB.y + CRANK*Math.sin(cA+Math.PI)};
+    var kneeN = drawLeg(nearLeg, hipA, pedN, FEM, TIB, -1);
+    drawLeg(farLeg, hipA, pedF, FEM, TIB, -1);
+    S.kneeLead = kneeN.x - (hipA.x + pedN.x)/2;
+
+    /* wing: tip rests on the bar, occasional pump */
+    S.flapT += dt;
+    var phase = S.flapT % 7;
+    var lift = phase < 1.1 ? Math.sin(phase/1.1*Math.PI)*26 : 0;
+    var wrist = {x: BAR.x + 3, y: BAR.y - 5 - lift};
+    var elbow = ik(shoA.x, shoA.y, wrist.x, wrist.y, HUM, ULN, 1);
+    var mx = (shoA.x+elbow.x)/2, my = (shoA.y+elbow.y)/2;
+    wingFill.setAttribute('d', 'M' + shoA.x.toFixed(1) + ' ' + (shoA.y-7).toFixed(1) +
+      ' Q' + (mx-10).toFixed(1) + ' ' + (my-16).toFixed(1) + ' ' + elbow.x.toFixed(1) + ' ' + elbow.y.toFixed(1) +
+      ' Q' + ((elbow.x+wrist.x)/2).toFixed(1) + ' ' + ((elbow.y+wrist.y)/2-12).toFixed(1) + ' ' + wrist.x.toFixed(1) + ' ' + wrist.y.toFixed(1) +
+      ' L' + (wrist.x+4).toFixed(1) + ' ' + (wrist.y+9).toFixed(1) +
+      ' Q' + ((elbow.x+wrist.x)/2+9).toFixed(1) + ' ' + ((elbow.y+wrist.y)/2+3).toFixed(1) + ' ' + (elbow.x+6).toFixed(1) + ' ' + (elbow.y+7).toFixed(1) +
+      ' Q' + (mx+14).toFixed(1) + ' ' + (my+13).toFixed(1) + ' ' + shoA.x.toFixed(1) + ' ' + (shoA.y+8).toFixed(1) + ' Z');
+    var fd = '';
+    for (var i = 1; i <= 4; i++){
+      var tt = i/5, ex = elbow.x + (wrist.x-elbow.x)*tt, ey = elbow.y + (wrist.y-elbow.y)*tt;
+      fd += 'M' + ex.toFixed(1) + ' ' + ey.toFixed(1) + ' L' + (ex+6-2*i).toFixed(1) + ' ' + (ey+10-2*i).toFixed(1) + ' ';
+    }
+    wingFeathers.setAttribute('d', fd);
+
+    /* head, neck, pouch, blink */
+    var hx = HEAD.x, hy = HEAD.y + 1.6*Math.sin(2*cA + 1.1) + 0.9*Math.sin(S.t*1.4);
+    var tilt = -7 + 4*Math.sin(2*cA + 0.4);
+    gHead.setAttribute('transform', 'translate(' + hx.toFixed(1) + ',' + hy.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ')');
+    var sag = 24 + 5*Math.sin(S.t*2.2) + 4*Math.sin(2*cA + 2.1);
+    pouch.setAttribute('d', 'M6 -2 Q' + (36 + 4*Math.sin(2*cA)) + ' ' + sag.toFixed(1) + ' 75 19 Z');
+    var nd = 'M' + neckA.x.toFixed(1) + ' ' + neckA.y.toFixed(1) + ' Q' + ((neckA.x+hx)/2+3).toFixed(1) +
+             ' ' + ((neckA.y+hy)/2-13).toFixed(1) + ' ' + (hx-5).toFixed(1) + ' ' + (hy-3).toFixed(1);
+    neckO.setAttribute('d', nd); neckF.setAttribute('d', nd);
+    tail.setAttribute('transform', 'translate(326,238) rotate(' + (3*Math.sin(2*cA + 2.6)).toFixed(1) + ',-326,-238)');
+
+    S.nextBlink -= dt;
+    if (S.nextBlink <= 0 && S.blink <= 0){ S.blink = 0.14; S.nextBlink = 1.6 + rand()*3.5; }
+    if (S.blink > 0){ S.blink -= dt; lid.setAttribute('ry', Math.max(0, Math.sin((0.14-Math.max(0,S.blink))/0.14*Math.PI)*5.5).toFixed(2)); }
+    else lid.setAttribute('ry', 0);
+    helmet.style.display = S.helmet ? '' : 'none';
+
+    /* parallax */
+    for (var i = 0; i < planes.length; i++){
+      var off = (S.scroll*planes[i].p) % W;
+      planes[i].g.setAttribute('transform', 'translate(' + (-off).toFixed(1) + ',0)');
+    }
+    for (var i = 0; i < clouds.length; i++){
+      var c = clouds[i], x = (c.x + c.sp*S.t) % W;
+      c.e.setAttribute('transform', 'translate(' + x.toFixed(1) + ',' + c.y.toFixed(1) + ')');
+    }
+    for (var i = 0; i < flock.length; i++){
+      var b = flock[i], x = (b.x + b.sp*S.t) % W;
+      b.e.setAttribute('transform', 'translate(' + x.toFixed(1) + ',' + b.y.toFixed(1) + ')');
+    }
+    rays.setAttribute('transform', 'rotate(' + (S.t*3).toFixed(1) + ',868,96)');
+
+    /* dust + streaks */
+    for (var i = 0; i < dust.length; i++){
+      var p = dust[i];
+      if (p.life > 0){
+        p.life -= dt; p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 60*dt;
+        p.e.setAttribute('cx', p.x.toFixed(1)); p.e.setAttribute('cy', p.y.toFixed(1));
+        p.e.setAttribute('opacity', Math.max(0, p.life/0.9).toFixed(2));
+      } else p.e.setAttribute('opacity', 0);
+    }
+    if (dt > 0 && S.running && rand() < dt*3.5){
+      var p = dust[Math.floor(rand()*dust.length)];
+      p.x = AR.x + 6; p.y = GROUND - 4; p.vx = -110 - rand()*90; p.vy = -30 - rand()*40; p.life = 0.9;
+    }
+    for (var i = 0; i < streaks.length; i++){
+      var s = streaks[i];
+      if (s.life > 0){
+        s.life -= dt; s.x -= vPx*dt*1.4;
+        s.e.setAttribute('x1', s.x.toFixed(1)); s.e.setAttribute('y1', s.y.toFixed(1));
+        s.e.setAttribute('x2', (s.x + 26).toFixed(1)); s.e.setAttribute('y2', s.y.toFixed(1));
+        s.e.setAttribute('opacity', Math.max(0, s.life/0.5).toFixed(2));
+      } else s.e.setAttribute('opacity', 0);
+    }
+    if (dt > 0 && S.running && rand() < dt*2){
+      var s = streaks[Math.floor(rand()*streaks.length)];
+      s.x = W + 20; s.y = 300 + rand()*180; s.life = 0.5;
+    }
+
+    shadow.setAttribute('rx', (118 + 6*Math.sin(2*cA)).toFixed(1));
+    shadow.setAttribute('opacity', (0.75 - 0.1*Math.abs(Math.sin(2*cA))).toFixed(2));
+
+    /* kinematics overlay */
+    if (S.showIK){
+      ikLeg.setAttribute('points', hipA.x.toFixed(1)+','+hipA.y.toFixed(1)+' '+kneeN.x.toFixed(1)+','+kneeN.y.toFixed(1)+' '+pedN.x.toFixed(1)+','+pedN.y.toFixed(1));
+      ikWing.setAttribute('points', shoA.x.toFixed(1)+','+shoA.y.toFixed(1)+' '+elbow.x.toFixed(1)+','+elbow.y.toFixed(1)+' '+wrist.x.toFixed(1)+','+wrist.y.toFixed(1));
+      ikPedal.setAttribute('cx', BB.x); ikPedal.setAttribute('cy', BB.y);
+      j1.setAttribute('cx', hipA.x); j1.setAttribute('cy', hipA.y);
+      j2.setAttribute('cx', kneeN.x); j2.setAttribute('cy', kneeN.y);
+      j3.setAttribute('cx', pedN.x); j3.setAttribute('cy', pedN.y);
+    }
+    if (S.bellT > 0){
+      S.bellT -= dt;
+      var o = Math.max(0, S.bellT/1.0);
+      ping.setAttribute('opacity', o.toFixed(2));
+    } else ping.setAttribute('opacity', 0);
+  }
+
+  var lastStat = 0;
+  function showStats(force){
+    if (!force && S.t - lastStat < 0.2) return;
+    lastStat = S.t;
+    var wheelRpm = S.cadence*RATIO;
+    var kmh = (wheelRpm/60) * 2*Math.PI*R/PPM * 3.6;
+    var vpx = 2*Math.PI*S.cadence/60*RATIO*R*S.scale;
+    stats.innerHTML = '<span>cadence <b>' + S.cadence + ' rpm</b></span>' +
+                      '<span>wheel <b>' + wheelRpm.toFixed(0) + ' rpm</b> · gear 48/15</span>' +
+                      '<span>speed <b>' + kmh.toFixed(1) + ' km/h</b></span>' +
+                      '<span>screen <b>' + vpx.toFixed(0) + ' px/s</b></span>' +
+                      '<span>crank θ <b>' + ((S.crank*180/Math.PI)%360).toFixed(0) + '°</b></span>' +
+                      '<span>knee lead <b>' + S.kneeLead.toFixed(1) + ' px</b></span>' +
+                      '<span>distance <b>' + (S.dist/1000).toFixed(2) + ' km</b> · revs <b>' + Math.floor(S.revs) + '</b></span>';
+  }
+
+  var last = performance.now();
+  function loop(now){
+    var dt = Math.min(0.05, (now - last)/1000); last = now;
+    if (S.running){
+      var omega = 2*Math.PI*S.cadence/60;
+      var wheelOmega = omega*RATIO;
+      S.crank += omega*S.scale*dt;
+      S.wheel += wheelOmega*S.scale*dt;
+      var vPx = wheelOmega*R*S.scale;
+      S.scroll += vPx*dt;
+      S.dist += vPx*dt/PPM;
+      S.revs += wheelOmega*S.scale*dt/(2*Math.PI);
+    }
+    render(dt); showStats(false);
+    if (S.running) requestAnimationFrame(loop);
+  }
+
+  /* controls */
+  var runb = document.getElementById('runb'), ikb = document.getElementById('ikb'),
+      helmb = document.getElementById('helmb'), bellb = document.getElementById('bellb');
+  document.getElementById('cad').addEventListener('input', function(e){ S.cadence = +e.target.value; });
+  document.getElementById('ms').addEventListener('input', function(e){ S.scale = +e.target.value; });
+  runb.addEventListener('click', function(){
+    S.running = !S.running;
+    runb.setAttribute('aria-pressed', String(!S.running));
+    runb.textContent = S.running ? 'pause' : 'play';
+    if (S.running){ last = performance.now(); requestAnimationFrame(loop); }
+  });
+  ikb.addEventListener('click', function(){
+    S.showIK = !S.showIK; ikb.setAttribute('aria-pressed', String(S.showIK));
+    gIk.style.display = S.showIK ? '' : 'none';
+  });
+  helmb.addEventListener('click', function(){
+    S.helmet = !S.helmet; helmb.setAttribute('aria-pressed', String(S.helmet));
+  });
+  bellb.addEventListener('click', function(){ S.bellT = 1.0; });
+  window.addEventListener('keydown', function(e){
+    if (e.key === ' '){ e.preventDefault(); runb.click(); }
+    else if (e.key === 'k') ikb.click();
+    else if (e.key === 'h') helmb.click();
+    else if (e.key === 'b') bellb.click();
+  });
+
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced){
+    S.running = false; runb.textContent = 'play'; runb.setAttribute('aria-pressed', 'false');
+    render(0); showStats(true);
+  } else {
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>

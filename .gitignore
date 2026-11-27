@@ -1,0 +1,8 @@
+.#*
+*#
+.env
+.emacs*
+tmp/**
+!tmp/.gitkeep
+local/**
+*_copy.rb

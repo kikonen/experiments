@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Planet</title>
+<style>
+  html,body{margin:0;height:100%;background:#0a0e18;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function () {
+  'use strict';
+
+  var cv = document.getElementById('c') || document.body.appendChild(document.createElement('canvas'));
+  var ctx = cv.getContext('2d');
+
+  // Sandbox-safe: no parent/top/frames/window-property reads, all guarded.
+  function safeLocal() { try { return window.localStorage; } catch (e) { return null; } }
+  var store = safeLocal();
+  function saveBest(v) { try { if (store) store.best = v; } catch (e) {} }
+
+  var raf = window.requestAnimationFrame
+    ? window.requestAnimationFrame.bind(window)
+    : function (f) { setTimeout(function () { f(Date.now()); }, 16); };
+
+  var W = 0, H = 0, DPR = 1, CX = 0, CY = 0, R = 150;
+
+  function resize() {
+    var host = document.documentElement;
+    W = host.clientWidth || 800;
+    H = host.clientHeight || 600;
+    try { DPR = Math.min(window.devicePixelRatio || 1, 2); } catch (e) { DPR = 1; }
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    CX = W / 2; CY = H / 2;
+    R = Math.max(110, Math.min(200, Math.min(W, H) * 0.24));
+    if (r < R) r = R;
+  }
+
+  var RUN = 115, G = 340, JUMP = 265, PR = 10;
+
+  var theta = -Math.PI / 2, r = R, vr = 0, omega = 0, omega0 = 0, air = false;
+  var dir = 1, score = 0, lives = 3, lap = 0, lapProg = 0, invuln = 0, dead = false;
+  var best = +(store && store.best) || 0;
+
+  var trail = [], parts = [], spikes = [], coins = [], deco = [], stars = [];
+  var keys = {}, touch = { L: 0, R: 0, J: 0 };
+
+  function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function angDist(a, b) { return Math.abs(wrap(a - b)); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function polar(a, d) { return [CX + Math.cos(a) * d, CY + Math.sin(a) * d]; }
+
+  for (var i = 0; i < 140; i++) stars.push({ u: Math.random(), v: Math.random(), s: rand(0.7, 1.8), tw: rand(0, 6.28) });
+
+  function gen() {
+    spikes = []; coins = []; deco = [];
+    for (var i = 0; i < 13; i++) spikes.push({ a: rand(0, 6.28), w: rand(0.05, 0.13), h: rand(16, 26) });
+    for (var i = 0; i < 20; i++) coins.push({ a: rand(0, 6.28), h: rand(26, 82), got: false });
+    for (var i = 0; i < 34; i++) deco.push({ a: rand(0, 6.28), s: rand(8, 26), t: Math.floor(rand(0, 3)) });
+  }
+
+  function reset() {
+    theta = -Math.PI / 2; r = R; vr = 0; dir = 1; air = false;
+    score = 0; lives = 3; lap = 0; lapProg = 0; invuln = 0; dead = false;
+    trail = []; parts = []; gen();
+  }
+
+  var ac = null;
+  function acx() {
+    try {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      if (!ac) ac = new C();
+      if (ac.state === 'suspended') ac.resume();
+      return ac;
+    } catch (e) { return null; }
+  }
+  function beep(f, d, type, v) {
+    var a = acx(); if (!a) return;
+    try {
+      var o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+      o.type = type || 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(v || 0.04, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+    } catch (e) {}
+  }
+
+  function puff(n, col, v0) {
+    for (var i = 0; i < n; i++) parts.push({ a: theta, r: r, va: rand(-0.2, 0.2) * dir, vr: rand(v0, v0 * 0.3), life: rand(0.3, 0.7), col: col });
+  }
+
+  function jump() {
+    if (dead || air) return;
+    air = true; vr = JUMP; omega0 = dir * RUN / R;
+    puff(6, '#a8d8ff', -70); beep(520, 0.14, 'square');
+  }
+
+  function step(dt) {
+    var L = keys.ArrowLeft || keys.KeyA || touch.L;
+    var Rt = keys.ArrowRight || keys.KeyD || touch.R;
+    if (L && !Rt) dir = -1; else if (Rt && !L) dir = 1;
+
+    if (!air) { omega = dir * RUN / R; r = R; vr = 0; }
+    else {
+      vr -= G * dt; r += vr * dt;
+      omega = omega0 * (R * R) / (r * r);
+      if (r <= R) { r = R; vr = 0; air = false; puff(5, '#8fa9c8', -25); beep(190, 0.09, 'triangle', 0.035); }
+    }
+    theta += omega * dt;
+    lapProg += omega * dt;
+    if (lapProg >= Math.PI * 2) { lapProg -= Math.PI * 2; lap++; coins.forEach(function (c) { c.got = false; }); }
+    if (invuln > 0) invuln -= dt;
+
+    coins.forEach(function (c) {
+      if (!c.got && Math.abs(r - (R + c.h)) < 15 && r * angDist(theta, c.a) < 15) {
+        c.got = true; score += 10; beep(880, 0.12, 'triangle', 0.05);
+        parts.push({ a: c.a, r: R + c.h, va: 0, vr: 60, life: 0.5, col: '#ffd25e' });
+      }
+    });
+
+    if (invuln <= 0 && !dead) {
+      for (var i = 0; i < spikes.length; i++) {
+        var s = spikes[i];
+        if (r - R < s.h + PR * 0.6 && angDist(theta, s.a) < s.w / 2 + PR / r) {
+          lives--; invuln = 1.2; beep(120, 0.35, 'sawtooth', 0.06);
+          puff(14, '#ff7a7a', 20);
+          theta = s.a + (dir > 0 ? s.w / 2 + 0.12 : -s.w / 2 - 0.12);
+          if (lives <= 0) { dead = true; best = Math.max(best, score); saveBest(best); }
+          break;
+        }
+      }
+    }
+
+    trail.push({ a: theta, r: r, life: 1 });
+    if (trail.length > 60) trail.shift();
+    trail.forEach(function (t) { t.life -= dt * 1.4; });
+    parts.forEach(function (p) { p.r += p.vr * dt; p.a += p.va * dt; p.life -= dt; });
+    parts = parts.filter(function (p) { return p.life > 0; });
+  }
+
+  function draw(t) {
+    ctx.fillStyle = '#0a0e18'; ctx.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i], x = s.u * W, y = s.v * H;
+      if (Math.hypot(x - CX, y - CY) < R + 30) continue;
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(t * 2 + s.tw);
+      ctx.fillStyle = '#cfe6ff'; ctx.fillRect(x, y, s.s, s.s);
+    }
+    ctx.globalAlpha = 1;
+
+    var gr = ctx.createRadialGradient(CX, CY, R, CX, CY, R + 42);
+    gr.addColorStop(0, 'rgba(90,150,220,0.22)'); gr.addColorStop(1, 'rgba(90,150,220,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(CX, CY, R + 42, 0, 6.283); ctx.fill();
+
+    ctx.fillStyle = '#2f6b52'; ctx.beginPath(); ctx.arc(CX, CY, R, 0, 6.283); ctx.fill();
+    deco.forEach(function (d) {
+      var p = polar(d.a, R - d.s * 0.45);
+      ctx.fillStyle = d.t === 0 ? '#3b8060' : d.t === 1 ? '#275545' : '#439068';
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], d.s, d.s * 0.55, d.a, 0, 6.283); ctx.fill();
+    });
+    ctx.strokeStyle = '#57b98a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(CX, CY, R, 0, 6.283); ctx.stroke();
+
+    spikes.forEach(function (s) {
+      var n = Math.max(1, Math.round(s.w / 0.035));
+      ctx.fillStyle = '#e0596f'; ctx.strokeStyle = '#8b3143'; ctx.lineWidth = 1;
+      for (var i = 0; i < n; i++) {
+        var a0 = s.a - s.w / 2 + (i + 0.5) * (s.w / n), dw = s.w / (2 * n);
+        var p1 = polar(a0 - dw, R - 3), p2 = polar(a0 + dw, R - 3), tp = polar(a0, R + s.h);
+        ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(tp[0], tp[1]); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+    });
+
+    coins.forEach(function (c) {
+      if (c.got) return;
+      var p = polar(c.a, R + c.h);
+      ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffd25e';
+      ctx.beginPath(); ctx.arc(p[0], p[1], 11, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, 6.283); ctx.fill();
+    });
+
+    if (!dead) {
+      var sp = polar(theta, R - 2), k = Math.max(0, 1 - (r - R) / 140);
+      ctx.globalAlpha = 0.30 * k; ctx.fillStyle = '#0d1a22';
+      ctx.beginPath(); ctx.ellipse(sp[0], sp[1], 10 * k + 2, 4 * k + 1, theta, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (var i = 1; i < trail.length; i++) {
+      if (trail[i - 1].life <= 0 || trail[i].life <= 0) continue;
+      var p = polar(trail[i - 1].a, trail[i - 1].r), q = polar(trail[i].a, trail[i].r);
+      ctx.globalAlpha = 0.25 * trail[i].life; ctx.strokeStyle = '#8fd0ff';
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    parts.forEach(function (p) {
+      var q = polar(p.a, p.r);
+      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col;
+      ctx.beginPath(); ctx.arc(q[0], q[1], 2.2, 0, 6.283); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    if (!dead && !(invuln > 0 && Math.floor(t * 8) % 2 === 0)) {
+      ctx.save(); ctx.translate(CX, CY); ctx.rotate(theta);
+      var gait = air ? 0.6 : Math.sin(theta * 9);
+      if (air) {
+        ctx.fillStyle = '#ffb347';
+        ctx.beginPath(); ctx.moveTo(r - 4, -3); ctx.lineTo(r - 4, 3); ctx.lineTo(r - 14 - Math.random() * 6, 0); ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = '#dff2ff'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(r + 8, 0); ctx.lineTo(r, gait * 5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r + 8, 0); ctx.lineTo(r, -gait * 3); ctx.stroke();
+      ctx.fillStyle = '#dff2ff';
+      ctx.beginPath(); ctx.arc(r + 12, 0, 8, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(r + 24, 0, 6.5, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#2c4a66';
+      ctx.beginPath(); ctx.arc(r + 25, 1.5 * dir, 3.4, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#4a6b8c';
+      ctx.beginPath(); ctx.arc(r + 9, -6, 4, 0, 6.283); ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#cfe3ff'; ctx.font = '14px ui-monospace,monospace';
+    ctx.fillText('score ' + score, 16, 24);
+    ctx.fillText('lap ' + lap, 16, 42);
+    ctx.fillText('best ' + best, 16, 60);
+    ctx.fillStyle = '#ff7a7a'; ctx.fillText('♥'.repeat(Math.max(0, lives)), 16, 78);
+    ctx.fillStyle = 'rgba(207,227,255,.55)';
+    ctx.fillText('arrows/AD reverse · SPACE jump · R restart', 16, H - 16);
+
+    if (dead) {
+      ctx.fillStyle = 'rgba(10,14,24,.72)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#ffd8d8'; ctx.font = '26px ui-monospace,monospace'; ctx.textAlign = 'center';
+      ctx.fillText('game over', CX, CY - 10);
+      ctx.font = '14px ui-monospace,monospace'; ctx.fillStyle = '#cfe3ff';
+      ctx.fillText('score ' + score + ' · best ' + best + ' · press R', CX, CY + 22);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
+    acx();
+    if (e.code === 'KeyR') { reset(); return; }
+    if (dead && (e.code === 'Enter' || e.code === 'KeyR')) { reset(); return; }
+    if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) jump();
+    keys[e.code] = 1;
+  });
+  document.addEventListener('keyup', function (e) { keys[e.code] = 0; });
+  document.addEventListener('pointerup', function () { touch.L = 0; touch.R = 0; });
+
+  resize(); gen();
+
+  var last = 0;
+  raf(function frame(tms) {
+    var t = tms / 1000, dt = Math.min(0.033, (t - last) || 0.016);
+    last = t;
+    if (!dead) step(dt);
+    draw(t);
+    raf(frame);
+  });
+})();
+</script>
+</body>
+</html>
