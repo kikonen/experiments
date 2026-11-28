@@ -64,18 +64,21 @@
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
-/* ---------- device preset ---------- */
-const TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+/* ---------- input classification (NOT capability classification) ---------- */
+const hasTouch      = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const coarsePrimary = window.matchMedia('(pointer: coarse)').matches;   // finger is the MAIN device
+const finePrimary   = window.matchMedia('(pointer: fine)').matches;     // mouse / trackpad is the MAIN device
+const TOUCH_UI      = hasTouch && coarsePrimary;      // thumbstick overlay + brake-assist default
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- tuning ---------- */
-const R = 8, G = 7, RUN = TOUCH ? 2.1 : 2.4, WALK = 0.9, JUMP = 4.6;
+const R = 8, G = 7, RUN = TOUCH_UI ? 2.1 : 2.4, WALK = 0.9, JUMP = 4.6;
 const PR = 0.22, HEAD = 0.42, PICKUP = 0.48, BOUNCE = 0.6;
 const TURN = 2.0, SPIN = 0.02, ACCEL = 3.0, TRAIL = 4.0;
 const S = 1.25;
 
 const SHELL = R * 1.06, CAM_MIN = SHELL + 0.4;
-const CAM_BACK = 3.0, CAM_H = TOUCH ? 4.6 : 4.0, CAM_AHEAD = 3.0;
+const CAM_BACK = 3.0, CAM_H = TOUCH_UI ? 4.6 : 4.0, CAM_AHEAD = 3.0;
 const SPEED_H = 0.35, SPEED_AHEAD = 0.45;
 
 const YARD = Math.PI, KEEP_OUT = 1.4;
@@ -83,37 +86,53 @@ const YARD = Math.PI, KEEP_OUT = 1.4;
 const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 0.014;
 const LAPCOL = [[0.95,0.97,1.0],[1.0,0.55,0.55],[0.7,1.0,0.78],[1.0,0.83,0.42],[0.85,0.75,1.0]];
 
-const SNOW_N = TOUCH ? 300 : 480;
+const MAXSNOW = 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
 
 let store = null; try { store = window.localStorage; } catch (e) {}
 let best = +(store && store.best) || 0;
 
-/* ---------- renderer / scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: !TOUCH, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 2));
+/* ---------- renderer ---------- */
+const renderer = new THREE.WebGLRenderer({
+  antialias: Math.min(window.devicePixelRatio || 1, 2) * Math.min(innerWidth, innerHeight) < 1400 ? false : true,
+  powerPreference: 'high-performance'
+});
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = TOUCH ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = true;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.tabIndex = -1;
 renderer.domElement.focus();
 
 const scene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(TOUCH ? 60 : 56, window.innerWidth / window.innerHeight, 0.05, 500);
+const cam = new THREE.PerspectiveCamera(TOUCH_UI ? 60 : 56, window.innerWidth / window.innerHeight, 0.05, 500);
 
+/* ---------- sun rig: shadow frustum parks over the player, not the origin ---------- */
+const SUN_DIST = 26, SHADOW_EXT = 9;
 const sunDir = new THREE.Vector3(1, 0.6, 0.35).normalize();
+
 const sun = new THREE.DirectionalLight(0xfff6e6, 2.3);
-sun.position.copy(sunDir.clone().multiplyScalar(24));
 sun.castShadow = true;
-sun.shadow.mapSize.set(TOUCH ? 512 : 1024, TOUCH ? 512 : 1024);
-sun.shadow.camera.left = -10; sun.shadow.camera.right = 10;
-sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10;
-sun.shadow.camera.near = 12; sun.shadow.camera.far = 46;
-sun.shadow.bias = -0.0015;
+sun.shadow.camera.left = -SHADOW_EXT;  sun.shadow.camera.right = SHADOW_EXT;
+sun.shadow.camera.top = SHADOW_EXT;    sun.shadow.camera.bottom = -SHADOW_EXT;
+sun.shadow.camera.near = SUN_DIST - 10;
+sun.shadow.camera.far  = SUN_DIST + 10;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
 scene.add(sun);
+scene.add(sun.target);
 scene.add(new THREE.HemisphereLight(0x8fb6dd, 0x25405a, 0.6));
 
+/* ---------- quality ladder: decided by cost, not by finger-ness ---------- */
+const PRESETS = [
+  { dpr: 1.0, sub: 3, shadow: 512,  type: THREE.BasicShadowMap,   snow: 160, shadows: true  },
+  { dpr: 1.5, sub: 4, shadow: 768,  type: THREE.PCFShadowMap,     snow: 300, shadows: true  },
+  { dpr: 2.0, sub: 4, shadow: 1024, type: THREE.PCFSoftShadowMap, snow: 480, shadows: true  }
+];
+let q = (coarsePrimary && Math.min(innerWidth, innerHeight) < 900) ? 1 : 2;
+let snowBudget = PRESETS[q].snow;
+
+/* ---------- the Christmas star, sky ---------- */
 const starGrp = new THREE.Group();
 const starMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.95,
   blending: THREE.AdditiveBlending, depthWrite: false });
@@ -135,25 +154,29 @@ for (let i = 0; i < 1500; i++) {
 starGeo.setAttribute('position', new THREE.BufferAttribute(sarr, 3));
 scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe6ff, size: 0.9, sizeAttenuation: true })));
 
-/* ---------- snowy planet ---------- */
+/* ---------- snowy planet (geometry rebuilt per quality level, colours regenerated) ---------- */
 function hash(x, y, z) {
   const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return h - Math.floor(h);
 }
-const pg = new THREE.IcosahedronGeometry(R, TOUCH ? 3 : 4);
-const pa = pg.attributes.position;
-const cols = new Float32Array(pa.count * 3);
-for (let i = 0; i < pa.count; i++) {
-  const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
-  const n = hash(x, y, z), lat = Math.abs(y) / R;
-  let c;
-  if (n > 0.52 || lat > 0.86) c = [0.82, 0.88, 0.94];
-  else if (n > 0.30) c = [0.17, 0.43, 0.34];
-  else c = [0.12, 0.32, 0.27];
-  cols[i * 3] = c[0]; cols[i * 3 + 1] = c[1]; cols[i * 3 + 2] = c[2];
+function makePlanetGeometry(sub) {
+  const geo = new THREE.IcosahedronGeometry(R, sub);
+  const p = geo.attributes.position;
+  const c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const n = hash(x, y, z), lat = Math.abs(y) / R;
+    let col;
+    if (n > 0.52 || lat > 0.86) col = [0.82, 0.88, 0.94];
+    else if (n > 0.30) col = [0.17, 0.43, 0.34];
+    else col = [0.12, 0.32, 0.27];
+    c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2];
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return geo;
 }
-pg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-const planet = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+const planetMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+const planet = new THREE.Mesh(makePlanetGeometry(PRESETS[q].sub), planetMat);
 planet.receiveShadow = true;
 scene.add(planet);
 
@@ -175,6 +198,30 @@ const glow = new THREE.Mesh(new THREE.SphereGeometry(SHELL, 48, 48), new THREE.S
     }`
 }));
 scene.add(glow);
+
+function applyQuality() {
+  const p = PRESETS[q];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.dpr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = p.shadows;
+  renderer.shadowMap.type = p.type;
+
+  if (sun.shadow.map && sun.shadow.mapSize.width !== p.shadow) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;                       // otherwise the old size persists silently
+  }
+  sun.shadow.mapSize.set(p.shadow, p.shadow);
+  sun.shadow.radius = q >= 2 ? 2.5 : 1.5;
+
+  const next = makePlanetGeometry(p.sub);
+  planet.geometry.dispose();
+  planet.geometry = next;
+
+  snowBudget = p.snow;
+
+  scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });   // shadow type / enabled changed
+  onResize();
+}
 
 /* ---------- surface ---------- */
 const surface = new THREE.Group(); scene.add(surface);
@@ -201,7 +248,6 @@ const giftMats = [0xc8312f, 0x2f7d4f, 0x2f5f9c, 0xb9479b, 0xcfa43a].map(
 
 let trees = [], fences = [], holly = [], gifts = [], blockers = [];
 
-/* uniform over the sphere, with a keep-out cap at the spawn pole and an optional yard cap */
 function randDir(minSep, spread) {
   const lim = Math.cos(minSep / R);
   const cap = spread !== undefined ? Math.cos(spread) : -1;
@@ -245,7 +291,6 @@ function gen() {
   clearFeatures();
   trees = []; fences = []; holly = []; gifts = []; blockers = [];
 
-  /* fir trees: snow-capped, ornamented, some star-topped */
   for (let i = 0; i < TREES; i++) {
     const dir = randDir(1.4, YARD);
     const h = (0.5 + Math.random() * 0.6) * S;
@@ -282,7 +327,6 @@ function gen() {
     blockers.push({ dir, r: 0.14 * S, h });
   }
 
-  /* candy-cane fences — arc laid out in metres, so rails match the collision arc */
   const fenceLim = Math.cos(KEEP_OUT / R), yardLim = Math.cos(YARD);
   for (let i = 0; i < FENCES; i++) {
     let a, b, span;
@@ -321,7 +365,6 @@ function gen() {
     fences.push({ a, b, h, r: 0.07 * S });
   }
 
-  /* holly bushes: lethal */
   for (let i = 0; i < HOLLY; i++) {
     const dir = randDir(1.7, YARD);
     const h = (0.18 + Math.random() * 0.18) * S;
@@ -337,7 +380,6 @@ function gen() {
     holly.push({ dir, h, r: 0.17 * S, group: g });
   }
 
-  /* gifts */
   for (let i = 0; i < GIFTS; i++) {
     const dir = randDir(1.2, YARD);
     const h = (0.16 + Math.random() * 0.85) * S;
@@ -355,7 +397,6 @@ function gen() {
       spin: (Math.random() - 0.5) * 0.9, cur: h, size: s });
   }
 
-  /* snowmen (decorative blockers) */
   for (let i = 0; i < MEN; i++) {
     const dir = randDir(1.9, YARD);
     const g = new THREE.Group(); orient(g, dir);
@@ -376,7 +417,7 @@ function gen() {
   }
 }
 
-/* ---------- garlands: strung above the canopy, with sag and weave ---------- */
+/* ---------- garlands: draped strings, no shadow casting (thin tubes streak the ground) ---------- */
 let garlands = [];
 function buildGarlands() {
   const LIGHTCOL = [[1.0,0.30,0.32],[0.35,1.0,0.55],[1.0,0.82,0.36],[0.45,0.72,1.0]];
@@ -402,8 +443,10 @@ function buildGarlands() {
       pts.push(a.clone().multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th)).multiplyScalar(r));
     }
     const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, TOUCH ? SEGS : SEGS * 2, 0.010 * S, 4, true), wireMat);
-    wire.castShadow = true; wire.frustumCulled = false;
+    const wire = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, PRESETS[q].sub >= 4 ? SEGS * 2 : SEGS, 0.010 * S, 4, true), wireMat);
+    wire.castShadow = false;
+    wire.frustumCulled = false;
     surface.add(wire);
 
     for (let k = 0; k < LIGHTS; k++) {
@@ -414,7 +457,7 @@ function buildGarlands() {
 
       const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...base) });
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.030 * S, 8, 8), mat);
-      bulb.position.copy(p); bulb.frustumCulled = false;
+      bulb.position.copy(p); bulb.castShadow = false; bulb.frustumCulled = false;
       surface.add(bulb);
 
       const haloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...base),
@@ -438,9 +481,9 @@ function stepGarlands(t) {
   }
 }
 
-/* ---------- falling snow ---------- */
+/* ---------- falling snow (allocated at max, budget selects how many are drawn) ---------- */
 const snowGeo = new THREE.BufferGeometry();
-const snowPos = new Float32Array(SNOW_N * 3);
+const snowPos = new Float32Array(MAXSNOW * 3);
 snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
 const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({
   color: 0xf7fbff, size: 0.06, transparent: true, opacity: 0.85, sizeAttenuation: true, depthWrite: false }));
@@ -457,15 +500,15 @@ function newFlake(u) {
   return { u: d, h: 0.15 + Math.random() * 3.2, v: 0.35 + Math.random() * 0.6,
           ph: Math.random() * 6.28, sw: 0.4 + Math.random() * 0.8 };
 }
-function seedSnow() { flakes = []; for (let i = 0; i < SNOW_N; i++) flakes.push(newFlake(SPAWN)); }
+function seedSnow() { flakes = []; for (let i = 0; i < MAXSNOW; i++) flakes.push(newFlake(SPAWN)); }
 seedSnow();
 
 let snowOn = true;
 function stepSnow(dt, t, u) {
   if (!snowOn) { snowGeo.setDrawRange(0, 0); return; }
-  snowGeo.setDrawRange(0, SNOW_N);
+  snowGeo.setDrawRange(0, snowBudget);
   const lim = Math.cos(1.05);
-  for (let i = 0; i < SNOW_N; i++) {
+  for (let i = 0; i < snowBudget; i++) {
     const f = flakes[i];
     f.h -= f.v * dt;
     f.u.applyAxisAngle(YUP, 0.22 * dt);
@@ -619,7 +662,7 @@ let travel = new THREE.Vector3(0, 0, 1);
 let camF = new THREE.Vector3(0, 0, 1);
 let air = false, gs = RUN, score = 0, lives = 3, lap = 0, lapProg = 0, walked = 0, bumps = 0;
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
-let zoom = 1, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
+let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const YAW_MAX = 0.55, keys = {};
 
 const hud = document.getElementById('hud'), tip = document.getElementById('tip');
@@ -630,13 +673,14 @@ const ui = document.getElementById('ui');
 const baseEl = document.getElementById('stickBase'), knobEl = document.getElementById('stickKnob');
 const bJump = document.getElementById('bJump'), bTilt = document.getElementById('bTilt');
 const bAssist = document.getElementById('bAssist'), bFull = document.getElementById('bFull');
-if (TOUCH) ui.classList.add('on');
+const usingUI = () => ui.classList.contains('on');
+if (TOUCH_UI) ui.classList.add('on');
 
 const stick = { active: false, ax: 0, ay: 0, dx: 0, dy: 0, turn: 0, throttle: 0, rad: 46 };
 let tiltMode = 0, tiltMag = 0, betaBase = null;          /* 0 off, 1 on, 2 flipped */
-let assist = TOUCH, assistNote = '';
+let assist = TOUCH_UI, assistNote = '';
 const pointers = new Map();                              /* pointerId -> 'stick' | 'cam' */
-const look = { drag: null };
+const lookDrag = { drag: null };
 
 function stickDraw() {
   if (!stick.active) { baseEl.style.display = 'none'; return; }
@@ -649,7 +693,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   acx();
   const w = window.innerWidth, h = window.innerHeight;
   const leftZone = e.clientX < w * 0.45 && e.clientY > h * 0.35;
-  if (TOUCH && leftZone && !stick.active) {
+  if (usingUI() && leftZone && !stick.active) {
     stick.active = true;
     stick.ax = e.clientX; stick.ay = e.clientY; stick.dx = 0; stick.dy = 0;
     stick.turn = 0; stick.throttle = 0;
@@ -658,7 +702,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   } else {
     pointers.set(e.pointerId, 'cam');
     dragging = true;
-    look.drag = { x: e.clientX, y: e.clientY, moved: 0, t: Date.now() };
+    lookDrag.drag = { x: e.clientX, y: e.clientY, moved: 0, t: Date.now() };
   }
 });
 
@@ -672,10 +716,10 @@ window.addEventListener('pointermove', e => {
     stick.dx = dx / len * cl; stick.dy = dy / len * cl;
     const tx = stick.dx / stick.rad, ty = stick.dy / stick.rad, dz = 0.14;
     stick.turn = Math.abs(tx) < dz ? 0 : clamp(tx, -1, 1);
-    stick.throttle = Math.abs(ty) < dz ? 0 : clamp(-ty, -1, 1);   /* up faster, down slower */
+    stick.throttle = Math.abs(ty) < dz ? 0 : clamp(-ty, -1, 1);
     stickDraw();
   } else {
-    const d = look.drag; if (!d) return;
+    const d = lookDrag.drag; if (!d) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.moved += Math.abs(dx) + Math.abs(dy);
     yaw = clamp(yaw - dx * 0.004, -YAW_MAX, YAW_MAX);
@@ -690,17 +734,17 @@ window.addEventListener('pointerup', e => {
   if (role === 'stick') {
     stick.active = false; stick.turn = 0; stick.throttle = 0; stickDraw();
   } else if (role === 'cam') {
-    const d = look.drag;
+    const d = lookDrag.drag;
     dragging = pointers.size > 0;
-    if (d && d.moved < 12 && Date.now() - d.t < 400) jump();      /* tap to jump */
-    look.drag = null;
+    if (d && d.moved < 12 && Date.now() - d.t < 400) jump();
+    lookDrag.drag = null;
   }
 });
 window.addEventListener('pointercancel', e => {
   const role = pointers.get(e.pointerId);
   pointers.delete(e.pointerId);
   if (role === 'stick') { stick.active = false; stick.turn = 0; stick.throttle = 0; stickDraw(); }
-  else { dragging = pointers.size > 0; look.drag = null; }
+  else { dragging = pointers.size > 0; lookDrag.drag = null; }
 });
 
 bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); jump(); });
@@ -837,7 +881,6 @@ function jump() {
   puff(10, [0.95, 0.97, 1.0], 1.6); tone(520, 0.14, 'square');
 }
 
-/* turn takes a fractional rate: keyboard ±1, thumbstick or tilt anything in [-1,1] */
 function turn(dt, mag, u) {
   const base = (follow ? heading : camF).clone().projectOnPlane(u);
   if (base.lengthSq() < 1e-8) return;
@@ -927,15 +970,14 @@ function gateDistance(q) {
   return Math.acos(Math.min(1, gd.dot(pos.clone().normalize()))) * R;
 }
 
-/* nearest hazard actually ahead of you, as metres of clear arc */
 function threat(q) {
   const u = pos.clone().normalize();
   const here = u.clone().multiplyScalar(R);
-  let gap = 1e9, kind = '';
+  let gap = 1e9, kind = '—';
   const test = (refDir, reach, name) => {
     const ref = refDir.clone().applyQuaternion(q);
     const to = ref.clone().multiplyScalar(R).sub(here);
-    if (heading.dot(to) <= 0) return;                    /* behind you, ignore */
+    if (heading.dot(to) <= 0) return;
     const g = Math.acos(Math.min(1, ref.dot(u))) * R - reach - PR;
     if (g < gap) { gap = g; kind = name; }
   };
@@ -1138,7 +1180,7 @@ function updateCam(dt) {
     camF.copy(travel);
 
     cam.position.lerp(camPos, Math.min(1, dt * 5));
-    cam.up.copy(cam.position).normalize();      /* horizon level at the camera, never inverts */
+    cam.up.copy(cam.position).normalize();
     cam.lookAt(lookTarget);
   } else {
     const d = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).normalize();
@@ -1158,7 +1200,12 @@ function sightLine() {
   return Math.max(0, horizon - CAM_BACK * zoom);
 }
 
-/* ---------- keyboard ---------- */
+function updateSunRig() {
+  sun.target.position.copy(pos);
+  sun.position.copy(pos).addScaledVector(sunDir, SUN_DIST);
+}
+
+/* ---------- input ---------- */
 window.addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   acx();
@@ -1172,7 +1219,11 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyN') snowOn = !snowOn;
   if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
   if (e.code === 'KeyB') assist = !assist;
+  if (e.code === 'KeyU') ui.classList.toggle('on');
   if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
+  if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; }
+  if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; }
+  if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; }
   if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(0.7, zoom - 0.1);
   if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(2.0, zoom + 0.1);
   if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) jump();
@@ -1188,9 +1239,20 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 
+/* ---------- adaptive quality: measured frame cost, not device guessing ---------- */
+let sampT = 0, sampN = 0, adaptCool = 2.5;
+function adapt(dt) {
+  if (adaptCool > 0) { adaptCool -= dt; return; }
+  sampT += dt; sampN++;
+  if (sampN < 45) return;
+  const avg = sampT / sampN; sampT = 0; sampN = 0;
+  if (avg > 0.026 && q > 0) { q--; applyQuality(); adaptCool = 4; }
+  else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; }
+}
+
 /* ---------- loop ---------- */
 let last = 0;
-onResize();
+applyQuality();
 buildGarlands(); gen(); markGate();
 cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
 cam.up.copy(cam.position).normalize();
@@ -1202,6 +1264,7 @@ renderer.setAnimationLoop(tms => {
   surface.rotation.y += SPIN * dt;
   const res = dead ? { nearest: 0, gap: 1e9, kind: '—' } : step(dt, t);
   updateCam(dt);
+  updateSunRig();
   stepSnow(dt, t, pos.clone().normalize());
   stepGarlands(t);
   tickMusic();
@@ -1216,6 +1279,7 @@ renderer.setAnimationLoop(tms => {
   const v = Math.max(0.1, vel.length());
   const ahead = res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`;
   const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
+  const mapSize = sun.shadow.mapSize.width;
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
@@ -1223,14 +1287,16 @@ renderer.setAnimationLoop(tms => {
     `h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s  ${air ? 'airborne' : 'planted'}\n` +
     `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
     `🎁 left ${left}  nearest ${res.nearest.toFixed(2)} m  gate ${gateD.toFixed(1)} m  bumps ${bumps}\n` +
-    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? 'on' : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
-    `steer ${steer}   BRAKE ${assist ? 'on' : 'off'}   zoom ${zoom.toFixed(2)}\n` +
+    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
+    `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}\n` +
+    `quality ${q} (${mapSize}px shadow, dpr ${renderer.getPixelRatio()})\n` +
     (dead ? '\nGAME OVER — press R' : '');
 
-  tip.textContent = TOUCH
-    ? 'touch lower-left → analog stick · JUMP puck or tap anywhere · drag for camera · TILT / BRAKE / ⛶'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · drag look (vertical = height) · wheel or , . zoom · V tilt · B brake assist · M music · N snow · T trail · L persist · X clear · G new world · R restart';
+  tip.textContent = usingUI()
+    ? 'touch lower-left → analog stick · JUMP puck or tap anywhere · drag for camera · TILT / BRAKE / ⛶ · keys 0 1 2 quality'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · drag look · wheel or , . zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G new world · 0/1/2 quality · R restart';
 
+  adapt(dt);
   renderer.render(scene, cam);
 });
 </script>
