@@ -17,66 +17,96 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Pocket Planet — Christmas Edition</title>
 <style>
-  html,body{margin:0;height:100%;background:#060a12;overflow:hidden;font-family:ui-monospace,monospace}
-  #hud{position:fixed;top:14px;left:14px;color:#eaf4ff;font-size:14px;line-height:1.6;
-    text-shadow:0 1px 4px #000;white-space:pre;pointer-events:none}
-  #tip{position:fixed;bottom:14px;left:14px;color:rgba(228,240,255,.55);font-size:13px;pointer-events:none}
-  #pad{position:fixed;bottom:14px;right:14px;display:none;gap:10px}
-  #pad button{font:13px ui-monospace,monospace;color:#eaf4ff;background:rgba(228,240,255,.12);
-    border:1px solid rgba(228,240,255,.25);border-radius:10px;padding:12px 14px}
+  html,body{margin:0;height:100%;background:#060a12;overflow:hidden;font-family:ui-monospace,monospace;
+    overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  *{touch-action:none}
+  canvas{display:block;width:100%;height:100%}
+  #hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));
+    color:#eaf4ff;font-size:14px;line-height:1.6;text-shadow:0 1px 4px #000;white-space:pre;pointer-events:none}
+  #tip{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    color:rgba(228,240,255,.5);font-size:12px;pointer-events:none;text-align:center;max-width:92vw}
+  #ui{position:fixed;inset:0;display:none;pointer-events:none}
+  #ui.on{display:block}
+  #stickBase{position:absolute;left:0;top:0;width:118px;height:118px;border-radius:50%;display:none;
+    background:rgba(234,244,255,.10);border:1px solid rgba(234,244,255,.28)}
+  #stickKnob{position:absolute;left:29px;top:29px;width:60px;height:60px;border-radius:50%;
+    background:rgba(234,244,255,.30);border:1px solid rgba(234,244,255,.5)}
+  .btn{position:absolute;pointer-events:auto;font:14px ui-monospace,monospace;color:#eaf4ff;
+    background:rgba(234,244,255,.16);border:1px solid rgba(234,244,255,.32);border-radius:14px;
+    padding:12px 14px;display:none}
+  #ui.on .btn{display:block}
+  #bJump{right:calc(20px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));
+    width:104px;height:104px;border-radius:50%;font-size:15px;padding:0;
+    display:none;align-items:center;justify-content:center}
+  #ui.on #bJump{display:flex}
+  #bJump:active{background:rgba(255,210,94,.34)}
+  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(110px + env(safe-area-inset-top))}
+  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(164px + env(safe-area-inset-top))}
+  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top))}
+  .btn:active{background:rgba(234,244,255,.3)}
+  @media (max-width:720px){ #hud{font-size:11.5px;line-height:1.45} #tip{font-size:10.5px} }
 </style>
 </head>
 <body>
 <div id="hud"></div>
 <div id="tip"></div>
-<div id="pad"><button id="bl">◀</button><button id="br">▶</button><button id="bj">JUMP</button></div>
+<div id="ui">
+  <div id="stickBase"><div id="stickKnob"></div></div>
+  <div class="btn" id="bJump">JUMP</div>
+  <div class="btn" id="bTilt">TILT</div>
+  <div class="btn" id="bAssist">BRAKE</div>
+  <div class="btn" id="bFull">⛶</div>
+</div>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
+/* ---------- device preset ---------- */
+const TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
 /* ---------- tuning ---------- */
-const R = 8, G = 7, RUN = 2.4, WALK = 0.9, JUMP = 4.6;
+const R = 8, G = 7, RUN = TOUCH ? 2.1 : 2.4, WALK = 0.9, JUMP = 4.6;
 const PR = 0.22, HEAD = 0.42, PICKUP = 0.48, BOUNCE = 0.6;
 const TURN = 2.0, SPIN = 0.02, ACCEL = 3.0, TRAIL = 4.0;
-const S = 1.25;                       // feature scale, so scenery stays legible at the new distance
+const S = 1.25;
 
 const SHELL = R * 1.06, CAM_MIN = SHELL + 0.4;
-const CAM_BACK = 3.0, CAM_H = 4.0, CAM_AHEAD = 3.0;
-const SPEED_H = 0.35, SPEED_AHEAD = 0.45;      // camera lifts and looks further when you move fast
+const CAM_BACK = 3.0, CAM_H = TOUCH ? 4.6 : 4.0, CAM_AHEAD = 3.0;
+const SPEED_H = 0.35, SPEED_AHEAD = 0.45;
 
-const YARD = Math.PI;               // coverage: Math.PI = whole planet, ~1.2 = one backyard
-const KEEP_OUT = 1.4;               // metres of arc kept clear around the spawn point
+const YARD = Math.PI, KEEP_OUT = 1.4;
 
 const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 0.014;
 const LAPCOL = [[0.95,0.97,1.0],[1.0,0.55,0.55],[0.7,1.0,0.78],[1.0,0.83,0.42],[0.85,0.75,1.0]];
 
-const SNOW_N = 480;
+const SNOW_N = TOUCH ? 300 : 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
 
 let store = null; try { store = window.localStorage; } catch (e) {}
 let best = +(store && store.best) || 0;
 
 /* ---------- renderer / scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !TOUCH, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = TOUCH ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.tabIndex = -1;
 renderer.domElement.focus();
 
 const scene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.05, 500);
+const cam = new THREE.PerspectiveCamera(TOUCH ? 60 : 56, window.innerWidth / window.innerHeight, 0.05, 500);
 
 const sunDir = new THREE.Vector3(1, 0.6, 0.35).normalize();
 const sun = new THREE.DirectionalLight(0xfff6e6, 2.3);
 sun.position.copy(sunDir.clone().multiplyScalar(24));
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(TOUCH ? 512 : 1024, TOUCH ? 512 : 1024);
 sun.shadow.camera.left = -10; sun.shadow.camera.right = 10;
 sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10;
 sun.shadow.camera.near = 12; sun.shadow.camera.far = 46;
@@ -110,7 +140,7 @@ function hash(x, y, z) {
   const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return h - Math.floor(h);
 }
-const pg = new THREE.IcosahedronGeometry(R, 4);
+const pg = new THREE.IcosahedronGeometry(R, TOUCH ? 3 : 4);
 const pa = pg.attributes.position;
 const cols = new Float32Array(pa.count * 3);
 for (let i = 0; i < pa.count; i++) {
@@ -171,6 +201,7 @@ const giftMats = [0xc8312f, 0x2f7d4f, 0x2f5f9c, 0xb9479b, 0xcfa43a].map(
 
 let trees = [], fences = [], holly = [], gifts = [], blockers = [];
 
+/* uniform over the sphere, with a keep-out cap at the spawn pole and an optional yard cap */
 function randDir(minSep, spread) {
   const lim = Math.cos(minSep / R);
   const cap = spread !== undefined ? Math.cos(spread) : -1;
@@ -214,7 +245,7 @@ function gen() {
   clearFeatures();
   trees = []; fences = []; holly = []; gifts = []; blockers = [];
 
-  /* fir trees */
+  /* fir trees: snow-capped, ornamented, some star-topped */
   for (let i = 0; i < TREES; i++) {
     const dir = randDir(1.4, YARD);
     const h = (0.5 + Math.random() * 0.6) * S;
@@ -222,7 +253,6 @@ function gen() {
     const trunkH = h * 0.32;
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.05, h * 0.07, trunkH, 6), barkMat);
     trunk.position.y = trunkH / 2; trunk.castShadow = true; g.add(trunk);
-
     const layers = 3;
     for (let L = 0; L < layers; L++) {
       const f = 1 - L / layers;
@@ -237,7 +267,6 @@ function gen() {
     const top = new THREE.Mesh(new THREE.ConeGeometry(h * 0.10, h * 0.22, 7), snowMat);
     top.position.y = trunkH + layers * h * 0.34 * 0.62 + h * 0.12;
     top.castShadow = true; g.add(top);
-
     for (let k = 0; k < 2; k++) {
       const o = new THREE.Mesh(new THREE.SphereGeometry(0.035 * S, 8, 8), pick([candyRed, goldMat, candyWhite]));
       o.position.set((Math.random() - 0.5) * 0.3 * S, trunkH + Math.random() * h * 0.55, (Math.random() - 0.5) * 0.3 * S);
@@ -253,7 +282,7 @@ function gen() {
     blockers.push({ dir, r: 0.14 * S, h });
   }
 
-  /* candy-cane fences */
+  /* candy-cane fences — arc laid out in metres, so rails match the collision arc */
   const fenceLim = Math.cos(KEEP_OUT / R), yardLim = Math.cos(YARD);
   for (let i = 0; i < FENCES; i++) {
     let a, b, span;
@@ -269,21 +298,17 @@ function gen() {
     const g = new THREE.Group(); orient(g, a);
     const qinv = g.quaternion.clone().invert();
     const origin = a.clone().multiplyScalar(R);
-
     const locals = [];
     for (let s = 0; s <= posts; s++) {
       const d = slerpDir(a, b, s / posts);
       locals.push(d.clone().multiplyScalar(R).sub(origin).applyQuaternion(qinv));
     }
     const at = (p, y) => p.clone().setY(p.y + y);
-
     locals.forEach((p, idx) => {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.034 * S, h, 0.034 * S), idx % 2 ? candyWhite : candyRed);
-      post.position.copy(at(p, h / 2 + 0.012));
-      post.castShadow = true; g.add(post);
+      post.position.copy(at(p, h / 2 + 0.012)); post.castShadow = true; g.add(post);
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.026 * S, 8, 8), snowMat);
-      cap.position.copy(at(p, h + 0.014));
-      cap.castShadow = true; g.add(cap);
+      cap.position.copy(at(p, h + 0.014)); cap.castShadow = true; g.add(cap);
     });
     for (let s = 1; s <= posts; s++) {
       bar(at(locals[s - 1], h * 0.80), at(locals[s], h * 0.80), 0.028 * S, candyRed, g);
@@ -292,7 +317,6 @@ function gen() {
     for (let s = 1; s <= posts; s += 2) {
       bar(at(locals[s - 1], h * 0.20), at(locals[s], h * 0.86), 0.020 * S, candyWhite, g);
     }
-
     features.add(g);
     fences.push({ a, b, h, r: 0.07 * S });
   }
@@ -331,7 +355,7 @@ function gen() {
       spin: (Math.random() - 0.5) * 0.9, cur: h, size: s });
   }
 
-  /* snowmen */
+  /* snowmen (decorative blockers) */
   for (let i = 0; i < MEN; i++) {
     const dir = randDir(1.9, YARD);
     const g = new THREE.Group(); orient(g, dir);
@@ -352,7 +376,7 @@ function gen() {
   }
 }
 
-/* ---------- garlands ---------- */
+/* ---------- garlands: strung above the canopy, with sag and weave ---------- */
 let garlands = [];
 function buildGarlands() {
   const LIGHTCOL = [[1.0,0.30,0.32],[0.35,1.0,0.55],[1.0,0.82,0.36],[0.45,0.72,1.0]];
@@ -378,7 +402,7 @@ function buildGarlands() {
       pts.push(a.clone().multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th)).multiplyScalar(r));
     }
     const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, SEGS * 2, 0.010 * S, 4, true), wireMat);
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, TOUCH ? SEGS : SEGS * 2, 0.010 * S, 4, true), wireMat);
     wire.castShadow = true; wire.frustumCulled = false;
     surface.add(wire);
 
@@ -595,19 +619,127 @@ let travel = new THREE.Vector3(0, 0, 1);
 let camF = new THREE.Vector3(0, 0, 1);
 let air = false, gs = RUN, score = 0, lives = 3, lap = 0, lapProg = 0, walked = 0, bumps = 0;
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
-let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
+let zoom = 1, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const YAW_MAX = 0.55, keys = {};
-let padL = 0, padR = 0;
 
 const hud = document.getElementById('hud'), tip = document.getElementById('tip');
 const helper = new THREE.AxesHelper(0.5); helper.visible = false; hero.add(helper);
+
+/* ---------- touch controls ---------- */
+const ui = document.getElementById('ui');
+const baseEl = document.getElementById('stickBase'), knobEl = document.getElementById('stickKnob');
+const bJump = document.getElementById('bJump'), bTilt = document.getElementById('bTilt');
+const bAssist = document.getElementById('bAssist'), bFull = document.getElementById('bFull');
+if (TOUCH) ui.classList.add('on');
+
+const stick = { active: false, ax: 0, ay: 0, dx: 0, dy: 0, turn: 0, throttle: 0, rad: 46 };
+let tiltMode = 0, tiltMag = 0, betaBase = null;          /* 0 off, 1 on, 2 flipped */
+let assist = TOUCH, assistNote = '';
+const pointers = new Map();                              /* pointerId -> 'stick' | 'cam' */
+const look = { drag: null };
+
+function stickDraw() {
+  if (!stick.active) { baseEl.style.display = 'none'; return; }
+  baseEl.style.display = 'block';
+  baseEl.style.transform = `translate(${stick.ax - 59}px, ${stick.ay - 59}px)`;
+  knobEl.style.transform = `translate(${stick.dx}px, ${stick.dy}px)`;
+}
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  acx();
+  const w = window.innerWidth, h = window.innerHeight;
+  const leftZone = e.clientX < w * 0.45 && e.clientY > h * 0.35;
+  if (TOUCH && leftZone && !stick.active) {
+    stick.active = true;
+    stick.ax = e.clientX; stick.ay = e.clientY; stick.dx = 0; stick.dy = 0;
+    stick.turn = 0; stick.throttle = 0;
+    pointers.set(e.pointerId, 'stick');
+    stickDraw();
+  } else {
+    pointers.set(e.pointerId, 'cam');
+    dragging = true;
+    look.drag = { x: e.clientX, y: e.clientY, moved: 0, t: Date.now() };
+  }
+});
+
+window.addEventListener('pointermove', e => {
+  const role = pointers.get(e.pointerId);
+  if (!role) return;
+  if (role === 'stick') {
+    const dx = e.clientX - stick.ax, dy = e.clientY - stick.ay;
+    const len = Math.hypot(dx, dy) || 1;
+    const cl = Math.min(len, stick.rad);
+    stick.dx = dx / len * cl; stick.dy = dy / len * cl;
+    const tx = stick.dx / stick.rad, ty = stick.dy / stick.rad, dz = 0.14;
+    stick.turn = Math.abs(tx) < dz ? 0 : clamp(tx, -1, 1);
+    stick.throttle = Math.abs(ty) < dz ? 0 : clamp(-ty, -1, 1);   /* up faster, down slower */
+    stickDraw();
+  } else {
+    const d = look.drag; if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.moved += Math.abs(dx) + Math.abs(dy);
+    yaw = clamp(yaw - dx * 0.004, -YAW_MAX, YAW_MAX);
+    pitch = clamp(pitch + dy * 0.004, -0.35, 0.9);
+    d.x = e.clientX; d.y = e.clientY;
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  const role = pointers.get(e.pointerId);
+  pointers.delete(e.pointerId);
+  if (role === 'stick') {
+    stick.active = false; stick.turn = 0; stick.throttle = 0; stickDraw();
+  } else if (role === 'cam') {
+    const d = look.drag;
+    dragging = pointers.size > 0;
+    if (d && d.moved < 12 && Date.now() - d.t < 400) jump();      /* tap to jump */
+    look.drag = null;
+  }
+});
+window.addEventListener('pointercancel', e => {
+  const role = pointers.get(e.pointerId);
+  pointers.delete(e.pointerId);
+  if (role === 'stick') { stick.active = false; stick.turn = 0; stick.throttle = 0; stickDraw(); }
+  else { dragging = pointers.size > 0; look.drag = null; }
+});
+
+bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); jump(); });
+bTilt.addEventListener('pointerdown', e => {
+  e.preventDefault(); acx();
+  tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0;
+  if (tiltMode && typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission()
+      .then(s => { if (s !== 'granted') tiltMode = 0; })
+      .catch(() => { tiltMode = 0; });
+  }
+});
+bAssist.addEventListener('pointerdown', e => { e.preventDefault(); acx(); assist = !assist; });
+bFull.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const el = document.documentElement;
+  if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+  else (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
+});
+
+window.addEventListener('deviceorientation', e => {
+  if (!tiltMode) { tiltMag = 0; return; }
+  const landscape = window.innerWidth > window.innerHeight;
+  let v = landscape ? (e.beta || 0) : (e.gamma || 0);
+  if (landscape) { if (betaBase === null) betaBase = v; v -= betaBase; }
+  const s = clamp(v / 20, -1, 1);
+  tiltMag = tiltMode === 2 ? -s : s;
+});
+window.addEventListener('orientationchange', () => { betaBase = null; setTimeout(onResize, 120); });
 
 function reset() {
   pos.set(0, R, 0); heading.set(0, 0, 1); vel.set(0, 0, 0); travel.set(0, 0, 1); camF.set(0, 0, 1);
   air = false; gs = RUN; score = 0; lives = 3; lap = 0; lapProg = 0; walked = 0; bumps = 0;
   invuln = 0; hitCool = 0; dead = false; phase = 0; pool = [];
-  cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   gen(); clearTrail(); markGate(); seedSnow();
+  cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
+  cam.up.copy(cam.position).normalize();
+  cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
 }
 
 /* ---------- sound ---------- */
@@ -705,12 +837,13 @@ function jump() {
   puff(10, [0.95, 0.97, 1.0], 1.6); tone(520, 0.14, 'square');
 }
 
-function turn(dt, sign, u) {
+/* turn takes a fractional rate: keyboard ±1, thumbstick or tilt anything in [-1,1] */
+function turn(dt, mag, u) {
   const base = (follow ? heading : camF).clone().projectOnPlane(u);
   if (base.lengthSq() < 1e-8) return;
   base.normalize();
   const screenRight = base.clone().cross(u).normalize();
-  heading.addScaledVector(screenRight, sign * TURN * dt);
+  heading.addScaledVector(screenRight, mag * TURN * dt);
   heading.projectOnPlane(u);
   if (heading.lengthSq() < 1e-8) return;
   heading.normalize();
@@ -794,23 +927,62 @@ function gateDistance(q) {
   return Math.acos(Math.min(1, gd.dot(pos.clone().normalize()))) * R;
 }
 
+/* nearest hazard actually ahead of you, as metres of clear arc */
+function threat(q) {
+  const u = pos.clone().normalize();
+  const here = u.clone().multiplyScalar(R);
+  let gap = 1e9, kind = '';
+  const test = (refDir, reach, name) => {
+    const ref = refDir.clone().applyQuaternion(q);
+    const to = ref.clone().multiplyScalar(R).sub(here);
+    if (heading.dot(to) <= 0) return;                    /* behind you, ignore */
+    const g = Math.acos(Math.min(1, ref.dot(u))) * R - reach - PR;
+    if (g < gap) { gap = g; kind = name; }
+  };
+  for (const b of blockers) test(b.dir, b.r, 'tree');
+  for (const s of holly) test(s.dir, s.r, 'holly');
+  for (const f of fences) {
+    const c = fenceClosest(f, u, q);
+    const to = c.dir.clone().multiplyScalar(R).sub(here);
+    if (heading.dot(to) <= 0) continue;
+    const g = c.ang - f.r - PR;
+    if (g < gap) { gap = g; kind = 'fence'; }
+  }
+  return { gap, kind };
+}
+
 /* ---------- step ---------- */
 function step(dt, t) {
-  const sign = ((keys.KeyD || keys.ArrowRight || padR) ? 1 : 0)
-             - ((keys.KeyA || keys.ArrowLeft || padL) ? 1 : 0);
-  const brake = keys.ShiftLeft || keys.ShiftRight;
-  const stop = keys.KeyS || keys.ArrowDown;
-  const u = pos.clone().normalize();
+  const kb = ((keys.KeyD || keys.ArrowRight) ? 1 : 0) - ((keys.KeyA || keys.ArrowLeft) ? 1 : 0);
+  const mag = clamp(kb + stick.turn + tiltMag, -1, 1);
+  assistNote = '';
 
-  heading.projectOnPlane(u);
-  if (heading.lengthSq() < 1e-8) heading.set(1, 0, 0).projectOnPlane(u);
+  const u0 = pos.clone().normalize();
+  heading.projectOnPlane(u0);
+  if (heading.lengthSq() < 1e-8) heading.set(1, 0, 0).projectOnPlane(u0);
   heading.normalize();
-  if (sign) turn(dt, sign, u);
+  if (Math.abs(mag) > 0.02) turn(dt, mag, u0);
 
+  let factor = 1;
+  if (keys.KeyS || keys.ArrowDown) factor = 0;
+  else if (keys.ShiftLeft || keys.ShiftRight) factor = WALK / RUN;
+  if (stick.active) {
+    if (stick.throttle < 0) factor = Math.min(factor, 1 + stick.throttle);
+    else factor = Math.max(factor, 1 + 0.35 * stick.throttle);
+  }
+
+  const q = surface.quaternion;
+  const th = threat(q);
+  const lookAhead = Math.max(1.2, vel.length() * 1.15);
+  if (assist && !air && th.gap >= 0 && th.gap < lookAhead) {
+    factor = Math.min(factor, 0.4);
+    assistNote = `  ⚠ braking for ${th.kind} ${th.gap.toFixed(1)} m`;
+  }
+
+  const u = pos.clone().normalize();
   if (!air) {
     pos.setLength(R);
-    const target = stop ? 0 : (brake ? WALK : RUN);
-    gs += (target - gs) * Math.min(1, ACCEL * dt);
+    gs += (RUN * factor - gs) * Math.min(1, ACCEL * dt);
     const axis = u.clone().cross(heading).normalize();
     pos.applyAxisAngle(axis, (gs / R) * dt);
     lapProg += (gs / R) * dt;
@@ -837,8 +1009,6 @@ function step(dt, t) {
       puff(9, [0.96, 0.98, 1.0], 1.4); tone(190, 0.09, 'triangle', 0.035);
     }
   }
-
-  const q = surface.quaternion;
 
   for (const o of gifts) {
     if (o.got) continue;
@@ -898,9 +1068,8 @@ function step(dt, t) {
 
   /* hero transform — right-handed basis (right x up = fwd) */
   const up = pos.clone().normalize();
-  const fwd = heading.clone();
-  const right = up.clone().cross(fwd);
-  hero.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
+  const right = up.clone().cross(heading);
+  hero.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, heading));
   hero.position.copy(pos);
   const swing = air ? 0.35 : Math.sin(phase) * 0.7;
   legL.rotation.x = swing; legR.rotation.x = -swing;
@@ -929,7 +1098,7 @@ function step(dt, t) {
     m++;
   }
   pp.needsUpdate = true; pc.needsUpdate = true; pGeo.setDrawRange(0, m);
-  return nearest;
+  return { nearest, gap: th.gap, kind: th.kind };
 }
 
 /* ---------- camera: placed on the surface, aimed along the surface ---------- */
@@ -942,7 +1111,7 @@ function surfacePlace(from, fwd, arc, lift) {
   return p.normalize().multiplyScalar(R + lift);
 }
 
-const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+const camPos = new THREE.Vector3(), lookTarget = new THREE.Vector3();
 function camLift() {
   return Math.max(CAM_MIN - R, (CAM_H + SPEED_H * vel.length()) * zoom * (1 + pitch));
 }
@@ -964,21 +1133,21 @@ function updateCam(dt) {
     const ahead = (CAM_AHEAD + SPEED_AHEAD * vel.length()) * zoom;
 
     camPos.copy(surfacePlace(pos, travel, -back, lift));
-    look.copy(surfacePlace(pos, travel, ahead, 0.2 + lift * 0.10));
-    if (yaw) { camPos.applyAxisAngle(u, yaw); look.applyAxisAngle(u, yaw); }
+    lookTarget.copy(surfacePlace(pos, travel, ahead, 0.2 + lift * 0.10));
+    if (yaw) { camPos.applyAxisAngle(u, yaw); lookTarget.applyAxisAngle(u, yaw); }
     camF.copy(travel);
 
     cam.position.lerp(camPos, Math.min(1, dt * 5));
-    cam.up.copy(cam.position).normalize();      // horizon level at the camera, never inverts
-    cam.lookAt(look);
+    cam.up.copy(cam.position).normalize();      /* horizon level at the camera, never inverts */
+    cam.lookAt(lookTarget);
   } else {
     const d = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).normalize();
     camPos.copy(d).multiplyScalar(R * 3);
-    look.set(0, 0, 0);
+    lookTarget.set(0, 0, 0);
     cam.position.lerp(camPos, Math.min(1, dt * 4));
     cam.up.copy(cam.position).normalize();
-    cam.lookAt(look);
-    camF.copy(look).sub(cam.position).projectOnPlane(u);
+    cam.lookAt(lookTarget);
+    camF.copy(lookTarget).sub(cam.position).projectOnPlane(u);
     if (camF.lengthSq() > 1e-6) camF.normalize();
   }
 }
@@ -989,35 +1158,7 @@ function sightLine() {
   return Math.max(0, horizon - CAM_BACK * zoom);
 }
 
-/* ---------- input ---------- */
-if ('ontouchstart' in window) {
-  document.getElementById('pad').style.display = 'flex';
-  document.getElementById('bl').onpointerdown = () => padL = 1;
-  document.getElementById('br').onpointerdown = () => padR = 1;
-  document.getElementById('bj').onpointerdown = () => { acx(); jump(); };
-  window.addEventListener('pointerup', () => { padL = padR = 0; });
-}
-
-let drag = null;
-renderer.domElement.addEventListener('pointerdown', e => {
-  acx(); renderer.domElement.focus();
-  drag = { x: e.clientX, y: e.clientY, moved: 0, t: Date.now() };
-});
-window.addEventListener('pointermove', e => {
-  if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  drag.moved += Math.abs(dx) + Math.abs(dy);
-  dragging = true;
-  yaw = Math.max(-YAW_MAX, Math.min(YAW_MAX, yaw - dx * 0.004));
-  pitch = Math.max(-0.35, Math.min(0.9, pitch + dy * 0.004));
-  drag.x = e.clientX; drag.y = e.clientY;
-});
-window.addEventListener('pointerup', () => {
-  if (drag && drag.moved < 12 && Date.now() - drag.t < 400) jump();
-  drag = null; dragging = false;
-});
-window.addEventListener('wheel', e => { zoom = Math.max(0.7, Math.min(2.0, zoom + e.deltaY * 0.0012)); }, { passive: true });
-
+/* ---------- keyboard ---------- */
 window.addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   acx();
@@ -1029,6 +1170,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyX') clearTrail();
   if (e.code === 'KeyG') gen();
   if (e.code === 'KeyN') snowOn = !snowOn;
+  if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
+  if (e.code === 'KeyB') assist = !assist;
   if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
   if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(0.7, zoom - 0.1);
   if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(2.0, zoom + 0.1);
@@ -1036,24 +1179,28 @@ window.addEventListener('keydown', e => {
   keys[e.code] = 1;
 });
 window.addEventListener('keyup', e => keys[e.code] = 0);
-window.addEventListener('resize', () => {
+window.addEventListener('wheel', e => { zoom = clamp(zoom + e.deltaY * 0.0012, 0.7, 2.0); }, { passive: true });
+
+function onResize() {
   cam.aspect = window.innerWidth / window.innerHeight; cam.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   trailMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI / 180) / 2));
-});
+}
+window.addEventListener('resize', onResize);
 
 /* ---------- loop ---------- */
 let last = 0;
-trailMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI / 180) / 2));
+onResize();
 buildGarlands(); gen(); markGate();
 cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
 cam.up.copy(cam.position).normalize();
 cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
 
+const TILTNAME = ['off', 'on', 'flipped'];
 renderer.setAnimationLoop(tms => {
   const t = tms / 1000, dt = Math.min(0.033, (t - last) || 0.016); last = t;
   surface.rotation.y += SPIN * dt;
-  const nearest = dead ? 0 : step(dt, t);
+  const res = dead ? { nearest: 0, gap: 1e9, kind: '—' } : step(dt, t);
   updateCam(dt);
   stepSnow(dt, t, pos.clone().normalize());
   stepGarlands(t);
@@ -1067,16 +1214,23 @@ renderer.setAnimationLoop(tms => {
   const gateD = gateDistance(surface.quaternion);
   const sight = sightLine();
   const v = Math.max(0.1, vel.length());
+  const ahead = res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`;
+  const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
     `score ${score}\nlap ${lap}\nbest ${best}\nhearts ${'❤'.repeat(Math.max(0, lives)) || '—'}\n` +
     `h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s  ${air ? 'airborne' : 'planted'}\n` +
-    `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s ahead   cam ${(camLift() + R).toFixed(1)} m\n` +
-    `🎁 gifts left ${left}  nearest ${nearest.toFixed(2)} m  gate ${gateD.toFixed(1)} m  bumps ${bumps}\n` +
-    `footprints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? 'on' : 'off'}  🎵 ${musicOn ? 'playing' : 'muted'}\n` +
+    `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
+    `🎁 left ${left}  nearest ${res.nearest.toFixed(2)} m  gate ${gateD.toFixed(1)} m  bumps ${bumps}\n` +
+    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? 'on' : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
+    `steer ${steer}   BRAKE ${assist ? 'on' : 'off'}   zoom ${zoom.toFixed(2)}\n` +
     (dead ? '\nGAME OVER — press R' : '');
-  tip.textContent = 'A/D turn · SPACE jump · Shift walk · S stop · C camera · drag look (vertical = height) · wheel or , . zoom · M music · N snow · T trail · X clear · G new world · R restart';
+
+  tip.textContent = TOUCH
+    ? 'touch lower-left → analog stick · JUMP puck or tap anywhere · drag for camera · TILT / BRAKE / ⛶'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · drag look (vertical = height) · wheel or , . zoom · V tilt · B brake assist · M music · N snow · T trail · L persist · X clear · G new world · R restart';
+
   renderer.render(scene, cam);
 });
 </script>
