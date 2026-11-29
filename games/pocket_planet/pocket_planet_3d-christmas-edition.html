@@ -66,9 +66,9 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 
 /* ---------- input classification (NOT capability classification) ---------- */
 const hasTouch      = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-const coarsePrimary = window.matchMedia('(pointer: coarse)').matches;   // finger is the MAIN device
-const finePrimary   = window.matchMedia('(pointer: fine)').matches;     // mouse / trackpad is the MAIN device
-const TOUCH_UI      = hasTouch && coarsePrimary;      // thumbstick overlay + brake-assist default
+const coarsePrimary = window.matchMedia('(pointer: coarse)').matches;
+const finePrimary   = window.matchMedia('(pointer: fine)').matches;
+const TOUCH_UI      = hasTouch && coarsePrimary;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- tuning ---------- */
@@ -76,6 +76,10 @@ const R = 8, G = 7, RUN = TOUCH_UI ? 2.1 : 2.4, WALK = 0.9, JUMP = 4.6;
 const PR = 0.22, HEAD = 0.42, PICKUP = 0.48, BOUNCE = 0.6;
 const TURN = 2.0, SPIN = 0.02, ACCEL = 3.0, TRAIL = 4.0;
 const S = 1.25;
+
+/* ballistic flight ceiling: up-time + down-time + slack. No jump may outlive this. */
+const AIR_MAX = 2 * JUMP / G + 0.6;
+const MAX_H = R + 8;                       // failsafe: physics can never fling the player this far
 
 const SHELL = R * 1.06, CAM_MIN = SHELL + 0.4;
 const CAM_BACK = 3.0, CAM_H = TOUCH_UI ? 4.6 : 4.0, CAM_AHEAD = 3.0;
@@ -86,11 +90,18 @@ const YARD = Math.PI, KEEP_OUT = 1.4;
 const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 0.014;
 const LAPCOL = [[0.95,0.97,1.0],[1.0,0.55,0.55],[0.7,1.0,0.78],[1.0,0.83,0.42],[0.85,0.75,1.0]];
 
+/* ---------- the lap rule ----------
+   A lap is a circuit of the gate: get ARM_DIST away from it, travel at least
+   MIN_RUN metres, then cross it again (within GATE_HIT). Gifts stay gone until
+   the circuit closes; the pool refills only then. */
+const GATE_HIT = 0.9, ARM_DIST = 6, MIN_RUN = 22;
+
 const MAXSNOW = 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
 
 let store = null; try { store = window.localStorage; } catch (e) {}
 let best = +(store && store.best) || 0;
+let bestLap = +(store && store.bestLap) || 0;
 
 /* ---------- renderer ---------- */
 const renderer = new THREE.WebGLRenderer({
@@ -154,7 +165,7 @@ for (let i = 0; i < 1500; i++) {
 starGeo.setAttribute('position', new THREE.BufferAttribute(sarr, 3));
 scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe6ff, size: 0.9, sizeAttenuation: true })));
 
-/* ---------- snowy planet (geometry rebuilt per quality level, colours regenerated) ---------- */
+/* ---------- snowy planet ---------- */
 function hash(x, y, z) {
   const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return h - Math.floor(h);
@@ -205,21 +216,17 @@ function applyQuality() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = p.shadows;
   renderer.shadowMap.type = p.type;
-
   if (sun.shadow.map && sun.shadow.mapSize.width !== p.shadow) {
     sun.shadow.map.dispose();
-    sun.shadow.map = null;                       // otherwise the old size persists silently
+    sun.shadow.map = null;
   }
   sun.shadow.mapSize.set(p.shadow, p.shadow);
   sun.shadow.radius = q >= 2 ? 2.5 : 1.5;
-
   const next = makePlanetGeometry(p.sub);
   planet.geometry.dispose();
   planet.geometry = next;
-
   snowBudget = p.snow;
-
-  scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });   // shadow type / enabled changed
+  scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   onResize();
 }
 
@@ -417,7 +424,7 @@ function gen() {
   }
 }
 
-/* ---------- garlands: draped strings, no shadow casting (thin tubes streak the ground) ---------- */
+/* ---------- garlands: draped strings, no shadow casting ---------- */
 let garlands = [];
 function buildGarlands() {
   const LIGHTCOL = [[1.0,0.30,0.32],[0.35,1.0,0.55],[1.0,0.82,0.36],[0.45,0.72,1.0]];
@@ -481,7 +488,7 @@ function stepGarlands(t) {
   }
 }
 
-/* ---------- falling snow (allocated at max, budget selects how many are drawn) ---------- */
+/* ---------- falling snow ---------- */
 const snowGeo = new THREE.BufferGeometry();
 const snowPos = new Float32Array(MAXSNOW * 3);
 snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
@@ -589,6 +596,7 @@ function clearTrail() {
   tLife.fill(0); tGeo.attributes.life.needsUpdate = true;
   trailIdx = 0; footSide = 0; sinceSample = 0;
 }
+/* the gate is marked ONCE, at the spawn point, and never moves again */
 function markGate() {
   const lp = pos.clone().applyQuaternion(surface.quaternion.clone().invert()).setLength(R + FOOT_LIFT);
   gate.position.copy(lp);
@@ -660,9 +668,11 @@ let heading = new THREE.Vector3(0, 0, 1);
 let vel = new THREE.Vector3();
 let travel = new THREE.Vector3(0, 0, 1);
 let camF = new THREE.Vector3(0, 0, 1);
-let air = false, gs = RUN, score = 0, lives = 3, lap = 0, lapProg = 0, walked = 0, bumps = 0;
+let air = false, airTime = 0, gs = RUN, score = 0, lives = 3, lap = 0, walked = 0, bumps = 0;
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
+let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
 let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
+const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
 
 const hud = document.getElementById('hud'), tip = document.getElementById('tip');
@@ -677,9 +687,9 @@ const usingUI = () => ui.classList.contains('on');
 if (TOUCH_UI) ui.classList.add('on');
 
 const stick = { active: false, ax: 0, ay: 0, dx: 0, dy: 0, turn: 0, throttle: 0, rad: 46 };
-let tiltMode = 0, tiltMag = 0, betaBase = null;          /* 0 off, 1 on, 2 flipped */
+let tiltMode = 0, tiltMag = 0, betaBase = null;
 let assist = TOUCH_UI, assistNote = '';
-const pointers = new Map();                              /* pointerId -> 'stick' | 'cam' */
+const pointers = new Map();
 const lookDrag = { drag: null };
 
 function stickDraw() {
@@ -778,8 +788,9 @@ window.addEventListener('orientationchange', () => { betaBase = null; setTimeout
 
 function reset() {
   pos.set(0, R, 0); heading.set(0, 0, 1); vel.set(0, 0, 0); travel.set(0, 0, 1); camF.set(0, 0, 1);
-  air = false; gs = RUN; score = 0; lives = 3; lap = 0; lapProg = 0; walked = 0; bumps = 0;
+  air = false; airTime = 0; gs = RUN; score = 0; lives = 3; lap = 0; walked = 0; bumps = 0;
   invuln = 0; hitCool = 0; dead = false; phase = 0; pool = [];
+  armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0; lapLog = [];
   gen(); clearTrail(); markGate(); seedSnow();
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   cam.up.copy(cam.position).normalize();
@@ -875,8 +886,8 @@ function puff(n, col, speed) {
 
 function jump() {
   if (dead || air) return;
-  air = true;
   const u = pos.clone().normalize();
+  air = true; airTime = 0;
   vel.copy(heading).projectOnPlane(u).normalize().multiplyScalar(gs).addScaledVector(u, JUMP);
   puff(10, [0.95, 0.97, 1.0], 1.6); tone(520, 0.14, 'square');
 }
@@ -957,7 +968,7 @@ function collect(q) {
     const d = wp.distanceTo(feet.clone().addScaledVector(seg, t));
     nearest = Math.min(nearest, d);
     if (d < PICKUP) {
-      o.got = true; o.group.visible = false; score += 10;
+      o.got = true; o.group.visible = false; score += 10; lapGifts++;
       bell(UP[0], 0.5, 0.06); jingle(UP.slice(1), 0.07, 0.045);
       pool.push({ p: wp, v: wp.clone().normalize().multiplyScalar(1.5), life: 0.6, c: [1.0, 0.83, 0.4] });
     }
@@ -1027,7 +1038,6 @@ function step(dt, t) {
     gs += (RUN * factor - gs) * Math.min(1, ACCEL * dt);
     const axis = u.clone().cross(heading).normalize();
     pos.applyAxisAngle(axis, (gs / R) * dt);
-    lapProg += (gs / R) * dt;
     walked += gs * dt;
     phase += gs * dt * 2.2;
     vel.copy(heading).multiplyScalar(gs);
@@ -1036,20 +1046,42 @@ function step(dt, t) {
       if (sinceSample >= SAMPLE) { sinceSample = 0; pushFoot(0.75); }
     }
   } else {
+    /* one gravity application, one integration */
     vel.addScaledVector(u, -G * dt);
     pos.addScaledVector(vel, dt);
+    airTime += dt;
     const h = pos.length();
-    lapProg += vel.clone().projectOnPlane(u).length() / h * dt;
-    if (h <= R) {
+
+    if (h <= R || airTime > AIR_MAX) {
       pos.setLength(R);
       const u2 = pos.clone().normalize();
       const vt = vel.clone().projectOnPlane(u2);
       if (vt.lengthSq() > 1e-6) heading.copy(vt).normalize();
       gs = Math.min(RUN, vt.length());
-      vel.set(0, 0, 0); air = false;
+      vel.set(0, 0, 0); air = false; airTime = 0;
       pushFoot(1);
       puff(9, [0.96, 0.98, 1.0], 1.4); tone(190, 0.09, 'triangle', 0.035);
+    } else if (h > MAX_H) {
+      pos.setLength(MAX_H);                 // failsafe: bad velocity can never fling the camera
     }
+  }
+
+  /* ---- the lap rule: circuit of the gate ---- */
+  const moved = air ? vel.clone().projectOnPlane(u).length() * dt : gs * dt;
+  sinceGate += moved;
+  lapTime += dt;
+
+  const gateD = gateDistance(q);
+  if (!armed && gateD > ARM_DIST) armed = true;
+
+  if (armed && gateD < GATE_HIT && sinceGate >= MIN_RUN) {
+    bestLap = Math.max(bestLap, lapGifts);
+    lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s`);
+    if (lapLog.length > 3) lapLog.pop();
+    lap++;
+    gifts.forEach(o => { o.got = false; o.group.visible = true; });   /* refill only when the circuit closes */
+    armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0;
+    bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
   }
 
   for (const o of gifts) {
@@ -1078,10 +1110,11 @@ function step(dt, t) {
         if (tang.lengthSq() < 1e-8) tang.set(1, 0, 0).projectOnPlane(su);
         tang.normalize(); heading.copy(tang);
         vel.copy(tang).multiplyScalar(gs).addScaledVector(su, 1.2);
-        gs = 0; air = true;
+        gs = 0; air = true; airTime = 0;
         if (lives <= 0) {
-          dead = true; best = Math.max(best, score);
-          try { if (store) store.best = best; } catch (e) {}
+          dead = true;
+          best = Math.max(best, score); bestLap = Math.max(bestLap, lapGifts);
+          try { if (store) { store.best = best; store.bestLap = bestLap; } } catch (e) {}
         }
         break;
       }
@@ -1094,12 +1127,6 @@ function step(dt, t) {
     const sw = Math.sin(t * 1.3 + tr.phase) * tr.tilt;
     tr.group.quaternion.setFromUnitVectors(YUP, tr.dir).multiply(
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sw));
-  }
-
-  if (lapProg >= Math.PI * 2) {
-    lapProg -= Math.PI * 2; lap++;
-    gifts.forEach(o => { o.got = false; o.group.visible = true; });
-    markGate(); bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
   }
 
   if (fade) {
@@ -1140,7 +1167,7 @@ function step(dt, t) {
     m++;
   }
   pp.needsUpdate = true; pc.needsUpdate = true; pGeo.setDrawRange(0, m);
-  return { nearest, gap: th.gap, kind: th.kind };
+  return { nearest, gap: th.gap, kind: th.kind, gateD };
 }
 
 /* ---------- camera: placed on the surface, aimed along the surface ---------- */
@@ -1155,7 +1182,10 @@ function surfacePlace(from, fwd, arc, lift) {
 
 const camPos = new THREE.Vector3(), lookTarget = new THREE.Vector3();
 function camLift() {
-  return Math.max(CAM_MIN - R, (CAM_H + SPEED_H * vel.length()) * zoom * (1 + pitch));
+  /* clamp so a runaway velocity can never reach the camera through the lift coupling */
+  const spd = Math.min(vel.length(), RUN + JUMP);
+  const ahead = Math.min(SPEED_AHEAD * spd, CAM_AHEAD);
+  return Math.max(CAM_MIN - R, (CAM_H + SPEED_H * spd) * zoom * (1 + pitch));
 }
 
 function updateCam(dt) {
@@ -1172,7 +1202,7 @@ function updateCam(dt) {
   if (follow) {
     const back = CAM_BACK * zoom;
     const lift = camLift();
-    const ahead = (CAM_AHEAD + SPEED_AHEAD * vel.length()) * zoom;
+    const ahead = (CAM_AHEAD + Math.min(SPEED_AHEAD * vel.length(), CAM_AHEAD)) * zoom;
 
     camPos.copy(surfacePlace(pos, travel, -back, lift));
     lookTarget.copy(surfacePlace(pos, travel, ahead, 0.2 + lift * 0.10));
@@ -1224,13 +1254,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; }
   if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; }
   if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; }
-  if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(0.7, zoom - 0.1);
-  if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(2.0, zoom + 0.1);
+  if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(ZOOM_MIN, zoom - 0.1);
+  if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(ZOOM_MAX, zoom + 0.1);
   if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) jump();
   keys[e.code] = 1;
 });
 window.addEventListener('keyup', e => keys[e.code] = 0);
-window.addEventListener('wheel', e => { zoom = clamp(zoom + e.deltaY * 0.0012, 0.7, 2.0); }, { passive: true });
+window.addEventListener('wheel', e => { zoom = clamp(zoom + e.deltaY * 0.0012, ZOOM_MIN, ZOOM_MAX); }, { passive: true });
 
 function onResize() {
   cam.aspect = window.innerWidth / window.innerHeight; cam.updateProjectionMatrix();
@@ -1239,7 +1269,7 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 
-/* ---------- adaptive quality: measured frame cost, not device guessing ---------- */
+/* ---------- adaptive quality ---------- */
 let sampT = 0, sampN = 0, adaptCool = 2.5;
 function adapt(dt) {
   if (adaptCool > 0) { adaptCool -= dt; return; }
@@ -1262,7 +1292,7 @@ const TILTNAME = ['off', 'on', 'flipped'];
 renderer.setAnimationLoop(tms => {
   const t = tms / 1000, dt = Math.min(0.033, (t - last) || 0.016); last = t;
   surface.rotation.y += SPIN * dt;
-  const res = dead ? { nearest: 0, gap: 1e9, kind: '—' } : step(dt, t);
+  const res = dead ? { nearest: 0, gap: 1e9, kind: '—', gateD: 0 } : step(dt, t);
   updateCam(dt);
   updateSunRig();
   stepSnow(dt, t, pos.clone().normalize());
@@ -1274,27 +1304,29 @@ renderer.setAnimationLoop(tms => {
   let live = 0, left = 0;
   for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) live++;
   for (const o of gifts) if (!o.got) left++;
-  const gateD = gateDistance(surface.quaternion);
   const sight = sightLine();
   const v = Math.max(0.1, vel.length());
   const ahead = res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`;
   const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
   const mapSize = sun.shadow.mapSize.width;
+  const peak = (JUMP * JUMP) / (2 * G);
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
-    `score ${score}\nlap ${lap}\nbest ${best}\nhearts ${'❤'.repeat(Math.max(0, lives)) || '—'}\n` +
-    `h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s  ${air ? 'airborne' : 'planted'}\n` +
-    `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
-    `🎁 left ${left}  nearest ${res.nearest.toFixed(2)} m  gate ${gateD.toFixed(1)} m  bumps ${bumps}\n` +
+    `score ${score}   lap ${lap}   best score ${best}   best lap ${bestLap}/${GIFTS}\n` +
+    `hearts ${'❤'.repeat(Math.max(0, lives)) || '—'}   h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s\n` +
+    `${air ? `airborne ${airTime.toFixed(2)}s / ${AIR_MAX.toFixed(1)}s max` : 'planted'}   peak jump ${peak.toFixed(2)} m\n` +
+    `LAP: gifts ${lapGifts}/${GIFTS} this lap   ${left} still in field\n` +
+    `LAP: ${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s\n` +
+    `gate ${res.gateD.toFixed(1)} m ${res.gateD < GATE_HIT ? '(crossing!)' : ''}   sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
     `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
-    `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}\n` +
-    `quality ${q} (${mapSize}px shadow, dpr ${renderer.getPixelRatio()})\n` +
+    `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}  q${q} (${mapSize}px, dpr ${renderer.getPixelRatio()})\n` +
+    (lapLog.length ? lapLog.join('   ') + '\n' : '') +
     (dead ? '\nGAME OVER — press R' : '');
 
   tip.textContent = usingUI()
-    ? 'touch lower-left → analog stick · JUMP puck or tap anywhere · drag for camera · TILT / BRAKE / ⛶ · keys 0 1 2 quality'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · drag look · wheel or , . zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G new world · 0/1/2 quality · R restart';
+    ? 'lap = leave gate, walk 22 m, cross it again · stick lower-left · JUMP puck or tap · drag camera · keys 0 1 2 quality'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · wheel or , . zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G new world · 0/1/2 quality · R restart';
 
   adapt(dt);
   renderer.render(scene, cam);
