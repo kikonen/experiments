@@ -24,35 +24,54 @@
     overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   *{touch-action:none}
   canvas{display:block;width:100%;height:100%}
-  #hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));
-    color:#eaf4ff;font-size:14px;line-height:1.6;text-shadow:0 1px 4px #000;white-space:pre;pointer-events:none}
-  #compass{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));
+
+  #hud{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));
+    color:#eaf4ff;font-size:12.5px;line-height:1.55;white-space:pre;pointer-events:none;
+    background:rgba(6,10,18,.60);border:1px solid rgba(234,244,255,.14);border-radius:10px;
+    padding:8px 10px;max-width:min(430px,58vw);text-shadow:0 1px 3px #000}
+  #hud.off{display:none}
+  #tip{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    color:rgba(228,240,255,.55);font-size:11px;pointer-events:none;text-align:center;max-width:70vw;
+    background:rgba(6,10,18,.50);border-radius:8px;padding:3px 8px}
+  #tip.off{display:none}
+  #compass{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
     pointer-events:auto}
-  #tip{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
-    color:rgba(228,240,255,.5);font-size:12px;pointer-events:none;text-align:center;max-width:92vw}
+
   #ui{position:fixed;inset:0;display:none;pointer-events:none}
   #ui.on{display:block}
   #stickBase{position:absolute;left:0;top:0;width:118px;height:118px;border-radius:50%;display:none;
     background:rgba(234,244,255,.10);border:1px solid rgba(234,244,255,.28)}
   #stickKnob{position:absolute;left:29px;top:29px;width:60px;height:60px;border-radius:50%;
     background:rgba(234,244,255,.30);border:1px solid rgba(234,244,255,.5)}
-  .btn{position:absolute;pointer-events:auto;font:12px ui-monospace,monospace;color:#eaf4ff;
-    background:rgba(234,244,255,.16);border:1px solid rgba(234,244,255,.32);border-radius:12px;
-    padding:9px 12px;display:none}
+
+  #rowA,#rowB{position:absolute;left:50%;transform:translateX(-50%);display:none;gap:7px;justify-content:center}
+  #ui.on #rowA{display:flex}
+  #ui.on #rowB.on{display:flex}
+  #rowA{bottom:calc(142px + env(safe-area-inset-bottom))}
+  #rowB{bottom:calc(192px + env(safe-area-inset-bottom))}
+  .btn{pointer-events:auto;font:11px ui-monospace,monospace;color:#eaf4ff;display:none;
+    background:rgba(6,10,18,.62);border:1px solid rgba(234,244,255,.30);border-radius:11px;
+    padding:11px 11px;min-width:52px;text-align:center}
   #ui.on .btn{display:block}
-  #bJump{right:calc(20px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));
-    width:100px;height:100px;border-radius:50%;font-size:15px;padding:0;
-    display:none;align-items:center;justify-content:center}
+  .btn:active{background:rgba(234,244,255,.26)}
+  .btn.cool{opacity:.45}
+  #bJump{position:absolute;pointer-events:auto;right:calc(18px + env(safe-area-inset-right));
+    bottom:calc(24px + env(safe-area-inset-bottom));width:104px;height:104px;border-radius:50%;
+    font-size:15px;padding:0;display:none;align-items:center;justify-content:center;
+    background:rgba(255,210,94,.24);border-color:rgba(255,210,94,.55)}
   #ui.on #bJump{display:flex}
-  #bJump:active{background:rgba(255,210,94,.34)}
-  #bSight{right:calc(136px + env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom))}
-  #bSense{right:calc(136px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))}
-  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(150px + env(safe-area-inset-top))}
-  #bAid{right:calc(20px + env(safe-area-inset-right));top:calc(196px + env(safe-area-inset-top))}
-  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(242px + env(safe-area-inset-top))}
-  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(288px + env(safe-area-inset-top))}
-  .btn:active{background:rgba(234,244,255,.3)}
-  @media (max-width:720px){ #hud{font-size:11.5px;line-height:1.45} #tip{font-size:10.5px} #compass{width:96px} }
+  #bJump:active{background:rgba(255,210,94,.44)}
+
+  #retry{position:fixed;left:50%;top:56%;transform:translate(-50%,-50%);display:none;pointer-events:auto;
+    font:15px ui-monospace,monospace;color:#0a0e18;background:#ffd25e;border:0;border-radius:14px;
+    padding:15px 22px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+  #retry.on{display:block}
+  #retry:active{background:#fff0b4}
+
+  @media (max-width:720px){
+    #hud{font-size:11px;line-height:1.45;padding:6px 8px;max-width:62vw}
+    #tip{font-size:10px} #compass{width:96px} .btn{padding:10px 9px;min-width:46px;font-size:10.5px}
+  }
 </style>
 </head>
 <body>
@@ -61,14 +80,23 @@
 <div id="tip"></div>
 <div id="ui">
   <div id="stickBase"><div id="stickKnob"></div></div>
+  <div id="rowA">
+    <button class="btn" id="bHud">MIN</button>
+    <button class="btn" id="bSense">SENSE</button>
+    <button class="btn" id="bSight">SIGHT</button>
+    <button class="btn" id="bReset">⟳ RESET</button>
+    <button class="btn" id="bMore">⋯</button>
+  </div>
+  <div id="rowB">
+    <button class="btn" id="bAid">AID</button>
+    <button class="btn" id="bTilt">TILT</button>
+    <button class="btn" id="bAssist">BRAKE</button>
+    <button class="btn" id="bFull">⛶</button>
+    <button class="btn" id="bQual">Q</button>
+  </div>
   <div class="btn" id="bJump">JUMP</div>
-  <div class="btn" id="bSight">SIGHT</div>
-  <div class="btn" id="bSense">SENSE</div>
-  <div class="btn" id="bAid">AID</div>
-  <div class="btn" id="bTilt">TILT</div>
-  <div class="btn" id="bAssist">BRAKE</div>
-  <div class="btn" id="bFull">⛶</div>
 </div>
+<button id="retry">⟳ RETRY</button>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -109,23 +137,20 @@ const REGEN = true, PERFECT_BONUS = 100, STREAK_STEP = 25;
 const REGEN_CLEAR_TRAIL = false;
 const GROW_DELAY = 0.65, GROW_DUR = 0.4;
 
-/* ---------- navigation aid: precision is bought, not given ---------- */
+/* ---------- navigation aid ---------- */
 const GUIDEMODE = ['blind', 'scout', 'correct', 'rail'];
 let guideMode = 1;
 const SIGHT_DUR = 2.5, SIGHT_COOL = 7, SIGHT_HALF = 2.5;
 const STUB_LEN = 5.5, OFF_COURSE_AFTER = 3.0;
 const PATHFINDER_BONUS = 50;
 
-/* ---------- gift detection ----------
-   Detection (~4.5 m horizon) used to dwarf acquisition (0.48 m), so the final
-   gifts became an invisible needle hunt. Three layers fix it:
-   glint radius, the SENSE wavefront, and the last-few world helping you out. */
-const SENSE_R = 8;              // gifts closer than this visibly glint
-const LAST_GIFTS = 5;           // below this count, the world eases up
-const LAST_SENSE_BOOST = 1.5;   // glint radius multiplier for the final few
-const PICKUP_LAST = 0.78;       // acquisition radius for the final few
-const GIFT_BANDS = [8, 18];     // near / mid / far counts on the HUD
-const HYST = 1.1;               // nearest-gift stickiness: stops dial jitter
+/* ---------- gift detection ---------- */
+const SENSE_R = 8;
+const LAST_GIFTS = 5;
+const LAST_SENSE_BOOST = 1.5;
+const PICKUP_LAST = 0.78;
+const GIFT_BANDS = [8, 18];
+const HYST = 1.1;
 const PING_DUR = 2.4, PING_COOL = 9, PING_R = 30;
 
 const GUIDE_N = 64;
@@ -462,7 +487,6 @@ function gen(ref) {
     const bow = new THREE.Mesh(new THREE.BoxGeometry(s * 0.34, s * 0.18, s * 0.10), ribbonMat);
     bow.position.y = s * 0.58; box.add(bow);
 
-    /* the glint is a CHILD of the box so it inherits position, spin and growth */
     const glintMat = new THREE.MeshBasicMaterial({ color: 0xfff0b4, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false });
     const glint = new THREE.Mesh(glintGeo, glintMat);
@@ -807,7 +831,7 @@ function stepGuide(dt, gateD, relAbs, ddR) {
   guideGeo.setDrawRange(0, GUIDE_N);
 }
 
-/* ---------- SENSE wavefront: a ring sweeping outward across the snow ---------- */
+/* ---------- SENSE wavefront ---------- */
 const pingGeo = new THREE.RingGeometry(0.965, 1.0, 96);
 const pingMat = new THREE.MeshBasicMaterial({ color: 0xa6f0ff, transparent: true, opacity: 0,
   side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -829,7 +853,7 @@ function stepPing(dt) {
   pingMat.opacity = 0.55 * (1 - k) + 0.12;
 }
 
-/* ---------- gift sight: nearest target, bands, glints ---------- */
+/* ---------- gift sight ---------- */
 let giftTarget = null, gdGift = 0, gbGift = 0, giftHalf = 20, giftNear = [];
 let bands = [0, 0, 0], prevGiftD = 0, pdRate = 0, giftNeedsJump = false, giftUp = 0;
 
@@ -853,7 +877,6 @@ function stepGiftSight(dt, t) {
     else bands[2]++;
     if (d < bestD) { bestD = d; bestO = o; }
 
-    /* glint: private within senseR, plus whatever the SENSE wavefront has passed */
     let k = d < senseR ? 1 - d / senseR : 0;
     if (pingT > 0 && pingR > d) k = Math.max(k, 0.30 + 0.45 * (1 - clamp(d / PING_R, 0, 1)));
     if (lastFew) k = Math.max(k, 0.28 * (1 - clamp(d / (senseR * 1.6), 0, 1)));
@@ -871,7 +894,6 @@ function stepGiftSight(dt, t) {
     }
   }
 
-  /* stickiness: two gifts at similar distance must not make the dial flicker */
   if (giftTarget && giftTarget.got) giftTarget = null;
   if (!bestO) { giftTarget = null; gdGift = 0; pdRate = 0; return; }
   if (!giftTarget) giftTarget = bestO;
@@ -910,8 +932,8 @@ const compassCv = document.getElementById('compass');
 const cctx = compassCv.getContext('2d');
 let showCompass = true;
 
-function drawCompass(headB, gateB, gateD, gateHalf, ddR, okGate,
-                     giftB, giftD, giftHalfV, giftDots, okGift, leftGifts, pdR) {
+function drawCompass(headB, gateB, gateD, gateHalfV, ddR, okGate,
+                     giftB, giftD, giftHalfV2, giftDots, okGift, leftGifts, pdR, lvl) {
   if (!showCompass) { compassCv.style.display = 'none'; return; }
   compassCv.style.display = 'block';
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -940,17 +962,18 @@ function drawCompass(headB, gateB, gateD, gateHalf, ddR, okGate,
     g.stroke();
   }
 
-  const CARD = [[0, 'N', '#ff8b8b'], [90, 'E', 'rgba(234,244,255,.72)'],
-                [180, 'S', 'rgba(234,244,255,.72)'], [270, 'W', 'rgba(234,244,255,.72)']];
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = 'bold 11px ui-monospace,monospace';
-  for (const [b, ch, col] of CARD) {
-    const a = A(b);
-    g.fillStyle = col;
-    g.fillText(ch, cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+  if (lvl >= 2) {
+    const CARD = [[0, 'N', '#ff8b8b'], [90, 'E', 'rgba(234,244,255,.72)'],
+                  [180, 'S', 'rgba(234,244,255,.72)'], [270, 'W', 'rgba(234,244,255,.72)']];
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 11px ui-monospace,monospace';
+    for (const [b, ch, col] of CARD) {
+      const a = A(b);
+      g.fillStyle = col;
+      g.fillText(ch, cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+    }
   }
 
-  /* gifts sensed near you: bearings only, no distances — search guidance */
   for (const gd of giftDots) {
     const a = A(gd.b);
     const rr = r - 6;
@@ -962,14 +985,13 @@ function drawCompass(headB, gateB, gateD, gateHalf, ddR, okGate,
     g.closePath(); g.fill();
   }
 
-  /* nearest gift: its own sector at a mid radius, mint */
   if (okGift && leftGifts > 0) {
-    const sharp = giftHalfV <= 6;
+    const sharp = giftHalfV2 <= 6;
     const a = A(giftB);
     g.fillStyle = `rgba(90,255,170,${sharp ? 0.26 : 0.14})`;
     g.beginPath();
     g.moveTo(cx, cy);
-    g.arc(cx, cy, r - 26, A(giftB - giftHalfV), A(giftB + giftHalfV), false);
+    g.arc(cx, cy, r - 26, A(giftB - giftHalfV2), A(giftB + giftHalfV2), false);
     g.closePath(); g.fill();
 
     g.strokeStyle = sharp ? 'rgba(150,255,195,0.95)' : 'rgba(120,240,180,0.6)';
@@ -987,16 +1009,15 @@ function drawCompass(headB, gateB, gateD, gateHalf, ddR, okGate,
     g.closePath(); g.fill();
   }
 
-  /* the gate: outer wedge + needle, gold/amber */
   if (okGate) {
     const rel = ((gateB - headB + 540) % 360) - 180;
-    const sharp = gateHalf <= 6;
+    const sharp = gateHalfV <= 6;
     const a = A(gateB);
     const hot = Math.abs(rel) < 35 ? COL.gold : (Math.abs(rel) > 120 ? COL.blood : COL.amber);
     g.fillStyle = `rgba(${hot[0] * 255 | 0},${hot[1] * 255 | 0},${hot[2] * 255 | 0},${sharp ? 0.32 : 0.16})`;
     g.beginPath();
     g.moveTo(cx, cy);
-    g.arc(cx, cy, r - 17, A(gateB - gateHalf), A(gateB + gateHalf), false);
+    g.arc(cx, cy, r - 17, A(gateB - gateHalfV), A(gateB + gateHalfV), false);
     g.closePath(); g.fill();
 
     g.strokeStyle = `rgb(${hot[0] * 255 | 0},${hot[1] * 255 | 0},${hot[2] * 255 | 0})`;
@@ -1021,25 +1042,27 @@ function drawCompass(headB, gateB, gateD, gateHalf, ddR, okGate,
   g.moveTo(cx, cy - r + 3); g.lineTo(cx + 6.5, cy - r + 14); g.lineTo(cx - 6.5, cy - r + 14);
   g.closePath(); g.fill();
 
+  g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = '#eaf4ff'; g.font = '11px ui-monospace,monospace';
   g.fillText(gateD.toFixed(1) + ' m', cx, cy - 6);
   const closing = ddR < -0.05;
   g.fillStyle = !okGate ? '#ff9b9b' : (closing ? '#7bffb0' : (ddR > 0.05 ? '#ff9b9b' : 'rgba(234,244,255,.7)'));
   g.font = '9px ui-monospace,monospace';
-  g.fillText(!okGate ? 'NO FIX' : (closing ? 'gate closing' : (ddR > 0.05 ? 'gate opening' : 'gate holding')), cx, cy + 6);
+  g.fillText(!okGate ? 'NO FIX' : (closing ? 'gate ↓' : (ddR > 0.05 ? 'gate ↑' : 'gate →')), cx, cy + 6);
 
-  g.font = '9px ui-monospace,monospace';
   if (leftGifts > 0) {
     g.fillStyle = pdR < -0.05 ? '#7bffb0' : (pdR > 0.05 ? '#ffb27b' : 'rgba(150,240,190,.85)');
-    const w = pdR < -0.05 ? 'gift closing' : (pdR > 0.05 ? 'gift opening' : 'gift holding');
+    const w = pdR < -0.05 ? 'gift ↓' : (pdR > 0.05 ? 'gift ↑' : 'gift →');
     g.fillText(`${giftD.toFixed(1)} m ${w}`, cx, SZ - 12);
   } else {
     g.fillStyle = '#ffd25e';
-    g.fillText('all gifts — cross gate', cx, SZ - 12);
+    g.fillText('all gifts · cross gate', cx, SZ - 12);
   }
 
-  g.fillStyle = 'rgba(234,244,255,.62)';
-  g.fillText('HDG ' + String(Math.round(headB)).padStart(3, '0'), cx, SZ - 4);
+  if (lvl >= 2) {
+    g.fillStyle = 'rgba(234,244,255,.62)';
+    g.fillText('HDG ' + String(Math.round(headB)).padStart(3, '0'), cx, SZ - 4);
+  }
 }
 
 /* ---------- hero with Santa hat ---------- */
@@ -1108,7 +1131,7 @@ let vel = new THREE.Vector3();
 let travel = new THREE.Vector3(0, 0, 1);
 let camF = new THREE.Vector3(0, 0, 1);
 let air = false, airTime = 0, gs = RUN, score = 0, lives = 3, lap = 0, walked = 0, bumps = 0;
-let invuln = 0, hitCool = 0, dead = false, phase = 0;
+let invuln = 0, hitCool = 0, dead = false, deadT = 0, phase = 0;
 let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
 let world = 1, perfect = 0, streak = 0, regenFlash = 0, note = '', noteT = 0, grownCount = 0;
 let sightT = 0, sightCool = 0, sightsThisLap = 0, correctionsThisLap = 0, pathfinders = 0;
@@ -1117,6 +1140,11 @@ let headB = 0, gateB = 0, lat = 90, lon = 0, bearingOK = true;
 let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
+
+/* ---------- HUD verbosity: off / less / play / debug ---------- */
+const HUDLVL = ['off', 'less', 'play', 'debug'];
+const HUDTAG = ['OFF', 'MIN', 'PLAY', 'DBG'];
+let hudLevel = TOUCH_UI ? 1 : 2;
 
 const hud = document.getElementById('hud'), tip = document.getElementById('tip');
 const helper = new THREE.AxesHelper(0.5); helper.visible = false; hero.add(helper);
@@ -1127,7 +1155,11 @@ const baseEl = document.getElementById('stickBase'), knobEl = document.getElemen
 const bJump = document.getElementById('bJump'), bTilt = document.getElementById('bTilt');
 const bAssist = document.getElementById('bAssist'), bFull = document.getElementById('bFull');
 const bAid = document.getElementById('bAid'), bSight = document.getElementById('bSight');
-const bSense = document.getElementById('bSense');
+const bSense = document.getElementById('bSense'), bHud = document.getElementById('bHud');
+const bReset = document.getElementById('bReset'), bMore = document.getElementById('bMore');
+const bQual = document.getElementById('bQual');
+const rowB = document.getElementById('rowB');
+const retryEl = document.getElementById('retry');
 const usingUI = () => ui.classList.contains('on');
 if (TOUCH_UI) ui.classList.add('on');
 
@@ -1191,7 +1223,10 @@ window.addEventListener('pointerup', e => {
   } else if (role === 'cam') {
     const d = lookDrag.drag;
     dragging = pointers.size > 0;
-    if (d && d.moved < 12 && Date.now() - d.t < 400) jump();
+    if (d && d.moved < 12 && Date.now() - d.t < 400) {
+      if (dead) { if (deadT > 0.7) reset(); }
+      else jump();
+    }
     lookDrag.drag = null;
   }
 });
@@ -1206,6 +1241,11 @@ bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); jump(); 
 bAid.addEventListener('pointerdown', e => { e.preventDefault(); acx(); cycleAid(); });
 bSight.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
 bSense.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSense(); });
+bHud.addEventListener('pointerdown', e => { e.preventDefault(); cycleHUD(); });
+bReset.addEventListener('pointerdown', e => { e.preventDefault(); acx(); reset(); });
+bQual.addEventListener('pointerdown', e => { e.preventDefault(); acx(); cycleQuality(); });
+bMore.addEventListener('pointerdown', e => { e.preventDefault(); rowB.classList.toggle('on'); });
+retryEl.addEventListener('pointerdown', e => { e.preventDefault(); acx(); reset(); });
 compassCv.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
 bTilt.addEventListener('pointerdown', e => {
   e.preventDefault(); acx();
@@ -1238,38 +1278,50 @@ window.addEventListener('orientationchange', () => { betaBase = null; setTimeout
 function cycleAid() {
   guideMode = (guideMode + 1) % GUIDEMODE.length;
   guideReveal = 0; offCourseT = 0; correctingFlag = false;
+  bAid.textContent = 'AID ' + GUIDEMODE[guideMode].slice(0, 4).toUpperCase();
   setNote('aid: ' + GUIDEMODE[guideMode]);
+}
+function cycleHUD() {
+  hudLevel = (hudLevel + 1) % HUDLVL.length;
+  bHud.textContent = HUDTAG[hudLevel];
+}
+function cycleQuality() {
+  q = (q + 1) % PRESETS.length;
+  applyQuality(); adaptCool = 6;
+  bQual.textContent = 'Q' + q;
+  setNote('quality q' + q);
 }
 function doSight() {
   if (dead) return;
-  if (sightCool > 0) { setNote('sight cooling down ' + sightCool.toFixed(1) + ' s'); return; }
+  if (sightCool > 0) { setNote('sight cooling ' + sightCool.toFixed(1) + ' s'); return; }
   sightT = SIGHT_DUR; sightCool = SIGHT_COOL; sightsThisLap++;
   bell(1760, 0.22, 0.04);
-  setNote('sight taken — gate bearing sharp for ' + SIGHT_DUR.toFixed(1) + ' s');
+  setNote('sight taken — gate bearing sharp ' + SIGHT_DUR.toFixed(1) + ' s');
 }
 function doSense() {
   if (dead) return;
   if (pingCool > 0) { setNote('sense recharging ' + pingCool.toFixed(1) + ' s'); return; }
   pingT = PING_DUR; pingCool = PING_COOL; sensesThisLap++;
   jingle([880, 1108.7, 1396.9], 0.055, 0.035);
-  setNote('sense pulse — gifts light up as the ring passes them');
+  setNote('sense pulse — gifts light up as the ring passes');
 }
 
 function reset() {
   pos.set(0, R, 0); heading.set(0, 0, 1); vel.set(0, 0, 0); travel.set(0, 0, 1); camF.set(0, 0, 1);
   air = false; airTime = 0; gs = RUN; score = 0; lives = 3; lap = 0; walked = 0; bumps = 0;
-  invuln = 0; hitCool = 0; dead = false; phase = 0; pool = [];
+  invuln = 0; hitCool = 0; dead = false; deadT = 0; phase = 0; pool = [];
   armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0; lapLog = [];
   world = 1; perfect = 0; streak = 0; regenFlash = 0; note = ''; noteT = 0;
   sightT = 0; sightCool = 0; sightsThisLap = 0; correctionsThisLap = 0; pathfinders = 0;
   pingT = 0; pingCool = 0; sensesThisLap = 0;
   prevGateD = 0; ddRate = 0; guideReveal = 0; offCourseT = 0; correctingFlag = false;
+  retryEl.classList.remove('on');
   newWorld(SPAWN); clearTrail(); seedSnow();
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   cam.up.copy(cam.position).normalize();
   cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
   stream(18, COL.mint, heading, 2.2);
-  setNote('lap 1 — follow the mint gift marker, close the distance, let them glint');
+  setNote('lap 1 — mint marker, close the distance, let them glint');
 }
 
 /* ---------- sound ---------- */
@@ -1465,7 +1517,7 @@ function collect(q) {
       bell(UP[0], 0.5, 0.06); jingle(UP.slice(1), 0.07, 0.045);
       pool.push({ p: wp, v: wp.clone().normalize().multiplyScalar(1.5), life: 0.6, c: COL.gold });
       const left = GIFTS - lapGifts;
-      if (left === LAST_GIFTS) setNote(`${left} gifts left — the last ones are eager, and they glow`);
+      if (left === LAST_GIFTS) setNote(`${left} left — the eager few, they glow`);
     }
   }
   return nearest;
@@ -1590,7 +1642,7 @@ function step(dt, t) {
     armed = true;
     stream(14, COL.amber, heading, 1.8);
     bell(880, 0.4, 0.04);
-    setNote('circuit armed — the gate now wants you back');
+    setNote('circuit armed — the gate wants you back');
   }
 
   if (armed && gateD < GATE_HIT && sinceGate >= MIN_RUN) {
@@ -1623,10 +1675,10 @@ function step(dt, t) {
         newWorld(localDir());
         if (REGEN_CLEAR_TRAIL) clearTrail();
         regenFlash = 1;
-        setNote(`✨ WORLD ${world} — every gift delivered${navClean ? ', and found your own way' : ''}`);
+        setNote(`✨ WORLD ${world} — all delivered${navClean ? ', own way' : ''}`);
         bell(1568.0, 0.9, 0.06); jingle([2093.0, 2637.0, 3136.0], 0.1, 0.045);
       } else {
-        setNote(`★ PERFECT lap — +${bonus}${navClean ? ' · pathfinder +' + PATHFINDER_BONUS : ''}`);
+        setNote(`★ PERFECT lap +${bonus}${navClean ? ' · pathfinder +' + PATHFINDER_BONUS : ''}`);
         gifts.forEach(o => { o.got = false; o.node.visible = true; });
       }
     } else {
@@ -1675,7 +1727,7 @@ function step(dt, t) {
         vel.copy(tang).multiplyScalar(gs).addScaledVector(su, 1.2);
         gs = 0; air = true; airTime = 0;
         if (lives <= 0) {
-          dead = true;
+          dead = true; deadT = 0;
           best = Math.max(best, score); bestLap = Math.max(bestLap, lapGifts);
           bestWorld = Math.max(bestWorld, world);
           try { if (store) { store.best = best; store.bestLap = bestLap; store.bestWorld = bestWorld; } } catch (e) {}
@@ -1799,6 +1851,53 @@ function updateSunRig() {
   sun.position.copy(pos).addScaledVector(sunDir, SUN_DIST);
 }
 
+/* ---------- HUD text assembly ---------- */
+function gauge(frac, n) {
+  const f = clamp(Math.round(frac * n), 0, n);
+  return '█'.repeat(f) + '░'.repeat(n - f);
+}
+function trend(v) { return v < -0.05 ? '↓' + Math.abs(v).toFixed(1) : (v > 0.05 ? '↑' + v.toFixed(1) : '→'); }
+function dms(v) { return v.toFixed(1) + '°'; }
+
+function buildHUD(D) {
+  const lvl = hudLevel;
+  if (lvl === 0) return '';
+  const hearts = '❤'.repeat(Math.max(0, lives)) || '—';
+  const left = GIFTS - lapGifts;
+  const L = [];
+
+  /* ---- less: what you need while moving ---- */
+  L.push(`🎄 w${world} ${score} ${hearts}  lap ${lap}`);
+  L.push(`gifts ${gauge(lapGifts / GIFTS, 12)} ${lapGifts}/${left}`);
+  L.push(`gate ${D.gateD} m ${D.gateWord} ${trend(D.dd)}`);
+  if (D.okGift) L.push(`gift ${D.giftD} m ${D.giftWord} ${trend(D.pd)}`);
+  if (note) L.push(note);
+  if (dead) L.push('GAME OVER');
+
+  if (lvl < 2) return L.join('\n');
+
+  /* ---- play: search + lap progress ---- */
+  L.push(`search <${GIFT_BANDS[0]}:${bands[0]}  ${GIFT_BANDS[0]}-${GIFT_BANDS[1]}:${bands[1]}  >${GIFT_BANDS[1]}:${bands[2]}  sensed ${giftNear.length}`);
+  if (D.okGift) L.push(`gift ${D.giftUp} m up ${D.needsJump ? 'JUMP' : 'walkable'}  pick ${D.pick.toFixed(2)} m${left <= LAST_GIFTS && left > 0 ? '  eager' : ''}`);
+  L.push(`${armed ? 'armed' : 'leave gate to arm'} ${D.run}/${MIN_RUN} m  ${D.lapT} s`);
+  L.push(`sense ${D.pingReady}  sight ${D.sightReady}  dial ${GUIDEMODE[guideMode]}`);
+  if (lapLog.length) L.push(lapLog[0]);
+
+  if (lvl < 3) return L.join('\n');
+
+  /* ---- debug: everything ---- */
+  L.push(`h ${D.h} m v ${D.v} m/s ${D.airTxt}  peak ${D.peak} m  bump ${bumps}`);
+  L.push(`prints ${D.live}/${MAXS} ${fade ? 'fading' : 'persist'}  build ${grownCount}/${growables.length}  you ${D.latTxt} ${D.lonTxt}`);
+  L.push(`sight ${D.sight} m ≈ ${D.sightT} s  ahead ${D.ahead}${assistNote}`);
+  L.push(`steer ${D.steer} BRAKE ${assist ? 'on' : 'off'} zoom ${zoom.toFixed(2)} ui ${usingUI() ? 'on' : 'off'}`);
+  L.push(`q${q} (${sun.shadow.mapSize.width}px dpr ${renderer.getPixelRatio()}) ❄ ${snowOn ? snowBudget : 'off'} 🎵 ${musicOn ? 'on' : 'off'} chime ${sfxOn ? 'on' : 'off'} compass ${showCompass ? 'on' : 'off'}`);
+  L.push(`best ${best} / ${bestLap}/${GIFTS} / w${bestWorld}  perfect ${perfect} streak ${streak} pathfinder ${pathfinders}`);
+  L.push(`aid ${GUIDEMODE[guideMode]} sights ${sightsThisLap} senses ${sensesThisLap} corr ${correctionsThisLap}`);
+  if (lapLog.length > 1) L.push(lapLog.slice(1).join('\n'));
+
+  return L.join('\n');
+}
+
 /* ---------- input ---------- */
 window.addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
@@ -1817,12 +1916,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyP') cycleAid();
   if (e.code === 'KeyH') doSight();
   if (e.code === 'KeyO') doSense();
+  if (e.code === 'KeyY') cycleHUD();
   if (e.code === 'KeyI') { showCompass = !showCompass; }
   if (e.code === 'KeyK') { sfxOn = !sfxOn; setNote('proximity chime ' + (sfxOn ? 'on' : 'off')); }
   if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
-  if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; }
-  if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; }
-  if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; }
+  if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; bQual.textContent = 'Q0'; }
+  if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; bQual.textContent = 'Q1'; }
+  if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; bQual.textContent = 'Q2'; }
   if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(ZOOM_MIN, zoom - 0.1);
   if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(ZOOM_MAX, zoom + 0.1);
   if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) jump();
@@ -1845,20 +1945,17 @@ function adapt(dt) {
   sampT += dt; sampN++;
   if (sampN < 45) return;
   const avg = sampT / sampN; sampT = 0; sampN = 0;
-  if (avg > 0.026 && q > 0) { q--; applyQuality(); adaptCool = 4; }
-  else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; }
+  if (avg > 0.026 && q > 0) { q--; applyQuality(); adaptCool = 4; bQual.textContent = 'Q' + q; }
+  else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; bQual.textContent = 'Q' + q; }
 }
-
-function gauge(frac, n) {
-  const f = clamp(Math.round(frac * n), 0, n);
-  return '█'.repeat(f) + '░'.repeat(n - f);
-}
-function dms(v) { return v.toFixed(1) + '°'; }
 
 /* ---------- loop ---------- */
-let last = 0;
+let last = 0, lastSenseLabel = '', lastSightLabel = '';
 applyQuality();
 newWorld(SPAWN);
+bHud.textContent = HUDTAG[hudLevel];
+bAid.textContent = 'AID ' + GUIDEMODE[guideMode].slice(0, 4).toUpperCase();
+bQual.textContent = 'Q' + q;
 cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
 cam.up.copy(cam.position).normalize();
 cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
@@ -1868,6 +1965,8 @@ renderer.setAnimationLoop(tms => {
   const t = tms / 1000, dt = Math.min(0.033, (t - last) || 0.016); last = t;
   surface.rotation.y += SPIN * dt;
   const res = dead ? { nearest: 0, gap: 1e9, kind: '—', gateD: 0 } : step(dt, t);
+  if (dead) deadT += dt;
+  retryEl.classList.toggle('on', dead && deadT > 0.5);
   updateCam(dt);
   updateSunRig();
   stepSnow(dt, t, pos.clone().normalize());
@@ -1901,48 +2000,49 @@ renderer.setAnimationLoop(tms => {
   const left = GIFTS - lapGifts;
   const okGift = left > 0 && giftTarget !== null && bearingOf(giftTarget.dir, uL) !== null;
   drawCompass(headB, gateB, res.gateD, gateHalf, ddRate, bearingOK,
-              gbGift, gdGift, giftHalf, giftNear, okGift, left, pdRate);
+              gbGift, gdGift, giftHalf, giftNear, okGift, left, pdRate, hudLevel);
+
+  /* button labels carry cooldowns, since a phone has no HUD line for them */
+  const sl = pingCool > 0 ? 'SENSE ' + Math.ceil(pingCool) : 'SENSE';
+  if (sl !== lastSenseLabel) { bSense.textContent = sl; bSense.classList.toggle('cool', pingCool > 0); lastSenseLabel = sl; }
+  const sgl = sightCool > 0 ? 'SIGHT ' + Math.ceil(sightCool) : 'SIGHT';
+  if (sgl !== lastSightLabel) { bSight.textContent = sgl; bSight.classList.toggle('cool', sightCool > 0); lastSightLabel = sgl; }
 
   let live = 0;
   for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) live++;
   const sight = sightLine();
   const v = Math.max(0.1, vel.length());
-  const ahead = res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`;
-  const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
-  const mapSize = sun.shadow.mapSize.width;
-  const peak = (JUMP * JUMP) / (2 * G);
   const rel = ((gateB - headB + 540) % 360) - 180;
-  const gateWord = !bearingOK ? 'no fix' : Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'behind you' :
-    (rel > 0 ? rel.toFixed(0) + '° right' : (-rel).toFixed(0) + '° left'));
-  const gtrend = ddRate < -0.05 ? 'closing ' + ddRate.toFixed(2) : (ddRate > 0.05 ? 'opening +' + ddRate.toFixed(2) : 'holding');
-  const ptrend = pdRate < -0.05 ? 'closing ' + pdRate.toFixed(2) : (pdRate > 0.05 ? 'opening +' + pdRate.toFixed(2) : 'holding');
   const grel = ((gbGift - headB + 540) % 360) - 180;
-  const giftWord = !okGift ? 'none left' : Math.abs(grel) < 35 ? 'AHEAD' :
-    (grel > 0 ? grel.toFixed(0) + '° right' : (-grel).toFixed(0) + '° left');
 
-  hud.textContent =
-    `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
-    `world ${world}   score ${score}   perfect ${perfect}   streak ${streak}   pathfinder ${pathfinders}\n` +
-    `best ${best} / lap ${bestLap}/${GIFTS} / world ${bestWorld}\n` +
-    `hearts ${'❤'.repeat(Math.max(0, lives)) || '—'}   h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s   ${air ? `air ${airTime.toFixed(2)}/${AIR_MAX.toFixed(1)} s` : 'planted'}\n` +
-    `gifts ${gauge(lapGifts / GIFTS, 18)} ${lapGifts}/${GIFTS}   ${left} in field${left && left <= LAST_GIFTS ? '  ← the eager few' : ''}\n` +
-    `gift  ${okGift ? gdGift.toFixed(1) + ' m  ' + giftWord + '  ±' + giftHalf.toFixed(0) + '°  ' + ptrend : '—'}\n` +
-    `      ${okGift ? 'up ' + giftUp.toFixed(2) + ' m ' + (giftNeedsJump ? 'JUMP it' : 'walkable') + '   pick ' + pickupR().toFixed(2) + ' m' : ''}\n` +
-    `search  <${GIFT_BANDS[0]} m ${bands[0]}   ${GIFT_BANDS[0]}-${GIFT_BANDS[1]} m ${bands[1]}   >${GIFT_BANDS[1]} m ${bands[2]}   sensed ${giftNear.length}\n` +
-    `gate  ${res.gateD.toFixed(1)} m  ${gateWord}  ±${gateHalf.toFixed(0)}°  ${gtrend}${armed && res.gateD < GATE_HIT ? '  CROSS IT' : ''}\n` +
-    `${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s · build ${grownCount}/${growables.length}\n` +
-    `aids  sights ${sightsThisLap}  senses ${sensesThisLap}  corrections ${correctionsThisLap}  ${sightCool > 0 ? 'sight ' + sightCool.toFixed(1) + 's' : 'sight ready'} ${pingCool > 0 ? '· sense ' + pingCool.toFixed(1) + 's' : '· sense ready'}\n` +
-    `dial ${GUIDEMODE[guideMode]}  head ${bearingOK ? String(Math.round(headB)).padStart(3, '0') : '--'}°  you lat ${dms(lat)} lon ${dms(lon)}\n` +
-    `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
-    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}  chime ${sfxOn ? 'on' : 'off'}\n` +
-    `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}  q${q} (${mapSize}px, dpr ${renderer.getPixelRatio()})\n` +
-    (note ? note + '\n' : '') +
-    (lapLog.length ? lapLog.join('\n') : '') +
-    (dead ? '\nGAME OVER — press R' : '');
+  const D = {
+    gateD: res.gateD.toFixed(1),
+    gateWord: !bearingOK ? 'no fix' : Math.abs(rel) < 35 ? 'ahead' : (Math.abs(rel) > 120 ? 'behind' :
+      (rel > 0 ? rel.toFixed(0) + 'R' : (-rel).toFixed(0) + 'L')),
+    dd: ddRate, okGift, giftD: gdGift.toFixed(1),
+    giftWord: !okGift ? '—' : Math.abs(grel) < 35 ? 'ahead' : (grel > 0 ? grel.toFixed(0) + 'R' : (-grel).toFixed(0) + 'L'),
+    pd: pdRate, giftUp: giftUp.toFixed(2), needsJump: giftNeedsJump, pick: pickupR(),
+    run: sinceGate.toFixed(1), lapT: lapTime.toFixed(0),
+    pingReady: pingCool > 0 ? pingCool.toFixed(1) + 's' : 'ready',
+    sightReady: sightCool > 0 ? sightCool.toFixed(1) + 's' : 'ready',
+    h: (pos.length() - R).toFixed(2), v: v.toFixed(2),
+    airTxt: air ? `air ${airTime.toFixed(2)}/${AIR_MAX.toFixed(1)}s` : 'planted',
+    peak: ((JUMP * JUMP) / (2 * G)).toFixed(2),
+    live, sight: sight.toFixed(1), sightT: (sight / v).toFixed(1),
+    ahead: res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`,
+    latTxt: dms(lat), lonTxt: dms(lon),
+    steer: stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit'
+  };
 
-  tip.textContent = usingUI()
-    ? 'O / SENSE sweeps a ring outward and gifts light up as it passes · mint diamond = nearest gift · gold wedge = gate · tap dial for a sharp bearing'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · O sense pulse · H sight · P aid mode · I dial · K chime · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
+  hud.textContent = buildHUD(D);
+  hud.classList.toggle('off', hudLevel === 0);
+  tip.classList.toggle('off', hudLevel === 0);
+  tip.textContent = hudLevel === 1
+    ? (usingUI() ? 'tap dial = sight · O/SENSE sweeps gifts · Y or HUD = more/less text'
+                  : 'SPACE jump · A/D turn · H sight · O sense · Y text level · R restart')
+    : (usingUI()
+        ? 'mint = nearest gift · gold = gate · ⋯ for AID/TILT/BRAKE/Q · ⟳ restart, or tap after game over'
+        : 'A/D turn · SPACE jump · Shift walk · S stop · O sense · H sight · P aid · Y text · I dial · K chime · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart');
 
   adapt(dt);
   renderer.render(scene, cam);
