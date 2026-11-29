@@ -27,7 +27,7 @@
   #hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));
     color:#eaf4ff;font-size:14px;line-height:1.6;text-shadow:0 1px 4px #000;white-space:pre;pointer-events:none}
   #compass{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));
-    pointer-events:none}
+    pointer-events:auto}
   #tip{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
     color:rgba(228,240,255,.5);font-size:12px;pointer-events:none;text-align:center;max-width:92vw}
   #ui{position:fixed;inset:0;display:none;pointer-events:none}
@@ -36,18 +36,20 @@
     background:rgba(234,244,255,.10);border:1px solid rgba(234,244,255,.28)}
   #stickKnob{position:absolute;left:29px;top:29px;width:60px;height:60px;border-radius:50%;
     background:rgba(234,244,255,.30);border:1px solid rgba(234,244,255,.5)}
-  .btn{position:absolute;pointer-events:auto;font:14px ui-monospace,monospace;color:#eaf4ff;
-    background:rgba(234,244,255,.16);border:1px solid rgba(234,244,255,.32);border-radius:14px;
-    padding:12px 14px;display:none}
+  .btn{position:absolute;pointer-events:auto;font:12px ui-monospace,monospace;color:#eaf4ff;
+    background:rgba(234,244,255,.16);border:1px solid rgba(234,244,255,.32);border-radius:12px;
+    padding:9px 12px;display:none}
   #ui.on .btn{display:block}
   #bJump{right:calc(20px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));
-    width:104px;height:104px;border-radius:50%;font-size:15px;padding:0;
+    width:100px;height:100px;border-radius:50%;font-size:15px;padding:0;
     display:none;align-items:center;justify-content:center}
   #ui.on #bJump{display:flex}
   #bJump:active{background:rgba(255,210,94,.34)}
-  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(152px + env(safe-area-inset-top))}
-  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(212px + env(safe-area-inset-top))}
-  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(266px + env(safe-area-inset-top))}
+  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top))}
+  #bAid{right:calc(20px + env(safe-area-inset-right));top:calc(58px + env(safe-area-inset-top))}
+  #bSight{right:calc(20px + env(safe-area-inset-right));top:calc(104px + env(safe-area-inset-top))}
+  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(150px + env(safe-area-inset-top))}
+  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(196px + env(safe-area-inset-top))}
   .btn:active{background:rgba(234,244,255,.3)}
   @media (max-width:720px){ #hud{font-size:11.5px;line-height:1.45} #tip{font-size:10.5px} #compass{width:96px} }
 </style>
@@ -59,6 +61,8 @@
 <div id="ui">
   <div id="stickBase"><div id="stickKnob"></div></div>
   <div class="btn" id="bJump">JUMP</div>
+  <div class="btn" id="bAid">AID</div>
+  <div class="btn" id="bSight">SIGHT</div>
   <div class="btn" id="bTilt">TILT</div>
   <div class="btn" id="bAssist">BRAKE</div>
   <div class="btn" id="bFull">⛶</div>
@@ -92,7 +96,6 @@ const YARD = Math.PI, KEEP_OUT = 1.4;
 const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 0.014;
 const LAPCOL = [[0.42,1.0,0.62],[1.0,0.72,0.30],[0.55,0.85,1.0],[1.0,0.55,0.55],[0.85,0.75,1.0]];
 
-/* event colours: a lap starts mint, closes amber, perfection is white-gold, a new world is ice-blue */
 const COL = {
   snow:[0.95,0.97,1.0], mint:[0.42,1.0,0.62], amber:[1.0,0.70,0.22],
   gold:[1.0,0.84,0.40], white:[1.0,0.96,0.82], ice:[0.60,0.88,1.0], blood:[1.0,0.48,0.48]
@@ -103,6 +106,17 @@ const GATE_HIT = 0.9, ARM_DIST = 6, MIN_RUN = 22;
 const REGEN = true, PERFECT_BONUS = 100, STREAK_STEP = 25;
 const REGEN_CLEAR_TRAIL = false;
 const GROW_DELAY = 0.65, GROW_DUR = 0.4;
+
+/* ---------- navigation aid: precision is bought, not given ----------
+   blind   coarse compass only (±12..45°), sights are your tool
+   scout   compass whose accuracy improves as you close in      <- default
+   correct as scout, plus a short ground stub after 3 s of genuinely wrong travel
+   rail    the old behaviour: exact needle + full geodesic ribbon           */
+const GUIDEMODE = ['blind', 'scout', 'correct', 'rail'];
+let guideMode = 1;
+const SIGHT_DUR = 2.5, SIGHT_COOL = 7, SIGHT_HALF = 2.5;
+const STUB_LEN = 5.5, OFF_COURSE_AFTER = 3.0;
+const PATHFINDER_BONUS = 50;
 
 const GUIDE_N = 64;
 
@@ -267,7 +281,6 @@ const giftMats = [0xc8312f, 0x2f7d4f, 0x2f5f9c, 0xb9479b, 0xcfa43a].map(
 
 let trees = [], fences = [], holly = [], gifts = [], blockers = [], growables = [];
 
-/* Object3D.children has no .pop() — copy, then remove. Never dispose shared materials. */
 function clearGroup(holder) {
   const gone = holder.children.slice();
   for (const c of gone) {
@@ -293,7 +306,6 @@ function randDir(minSep, ref, spread) {
   }
   return new THREE.Vector3().randomDirection();
 }
-/* slerp with an antipode guard — needed when the gate sits exactly opposite you */
 function slerpDir(a, b, t) {
   const d = clamp(a.dot(b), -1, 1), ang = Math.acos(d);
   if (ang < 1e-6) return a.clone();
@@ -649,7 +661,7 @@ function clearTrail() {
   trailIdx = 0; footSide = 0; sinceSample = 0;
 }
 
-/* ---------- goal: ring + a goal frame you run between, colour-coded by lap state ---------- */
+/* ---------- goal: ring + goal frame, colour-coded by lap state ---------- */
 const gateRingMat = new THREE.MeshBasicMaterial({ color: 0x8bffb0, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
 const gate = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.17, 24), gateRingMat);
 gate.frustumCulled = false;
@@ -694,7 +706,6 @@ function markGate() {
   beacon.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(lat, up, fwd));
 }
 
-/* mint while you still have to go out, gold once the circuit is armed to close */
 function setGateLook(t, armedNow) {
   const c = armedNow ? COL.gold : COL.mint;
   const pulse = armedNow ? 0.75 + 0.25 * Math.sin(t * 5.5) : 0.55 + 0.20 * Math.sin(t * 2.2);
@@ -702,8 +713,7 @@ function setGateLook(t, armedNow) {
   orbMat.color.setRGB(c[0] * pulse, c[1] * pulse, c[2] * pulse);
   orbHaloMat.color.setRGB(c[0], c[1], c[2]);
   orbHaloMat.opacity = 0.20 + 0.45 * pulse;
-  if (regenFlash > 0) gate.scale.setScalar(1 + regenFlash * 4);
-  else gate.scale.setScalar(1);
+  gate.scale.setScalar(regenFlash > 0 ? 1 + regenFlash * 4 : 1);
 }
 
 function newWorld(ref) {
@@ -712,58 +722,84 @@ function newWorld(ref) {
   markGate();
 }
 
-/* ---------- geodesic guide ribbon: feet → gate, occluded honestly by the horizon ---------- */
+/* ---------- correction stub: appears only when you have genuinely gone wrong ---------- */
 const guideGeo = new THREE.BufferGeometry();
 const guidePos = new Float32Array(GUIDE_N * 3), guideCol = new Float32Array(GUIDE_N * 3);
 guideGeo.setAttribute('position', new THREE.BufferAttribute(guidePos, 3));
 guideGeo.setAttribute('color', new THREE.BufferAttribute(guideCol, 3));
-const guideMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 });
+const guideMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0 });
 const guide = new THREE.Line(guideGeo, guideMat);
 guide.frustumCulled = false;
 surface.add(guide);
-let showGuide = true;
 
-function stepGuide() {
-  if (!showGuide) { guide.visible = false; return; }
-  guide.visible = true;
+let guideReveal = 0, offCourseT = 0, correctingFlag = false;
+
+function stepGuide(dt, gateD, relAbs, ddRate) {
+  let target = 0;
+  if (guideMode === 3) {
+    target = 0.9;
+  } else if (guideMode === 2) {
+    const bad = relAbs > 70 || ddRate > 0.15;
+    offCourseT = bad ? offCourseT + dt : Math.max(0, offCourseT - dt * 1.5);
+    if (offCourseT > OFF_COURSE_AFTER) {
+      target = 0.72;
+      if (!correctingFlag) {
+        correctingFlag = true;
+        correctionsThisLap++;
+        setNote('off course — the ground shows the way for a moment');
+        bell(520, 0.4, 0.035);
+      }
+    } else correctingFlag = false;
+  }
+  guideReveal += (target - guideReveal) * Math.min(1, dt * 3);
+
+  if (guideReveal < 0.02) { guide.visible = false; guideGeo.setDrawRange(0, 0); guideMat.opacity = 0; return; }
+
   const u = localDir();
   const gdir = gate.position.clone().normalize();
-  const dist = Math.acos(clamp(u.dot(gdir), -1, 1)) * R;
-  if (dist < 0.2) { guideGeo.setDrawRange(0, 0); return; }
+  if (gateD < 0.25) { guide.visible = false; guideGeo.setDrawRange(0, 0); return; }
+  const arcLen = guideMode === 3 ? gateD : Math.min(gateD, STUB_LEN);
+  const frac = arcLen / gateD;
+
+  guide.visible = true;
   for (let i = 0; i < GUIDE_N; i++) {
     const t = i / (GUIDE_N - 1);
-    const p = slerpDir(u, gdir, t).multiplyScalar(R + 0.03);
+    const p = slerpDir(u, gdir, frac * t).multiplyScalar(R + 0.03);
     guidePos[i * 3] = p.x; guidePos[i * 3 + 1] = p.y; guidePos[i * 3 + 2] = p.z;
-    const a = armed ? COL.gold : COL.mint;
-    const b = armed ? COL.mint : COL.gold;
-    const mix = armed ? t : 1 - t;                      // gold nearest the goal, mint nearest you
-    const fadeK = 1 - clamp(Math.abs(dist * t - 3) / 22, 0, 0.80);
-    const r = (a[0] * mix + b[0] * (1 - mix)) * fadeK;
-    const g = (a[1] * mix + b[1] * (1 - mix)) * fadeK;
-    const bl = (a[2] * mix + b[2] * (1 - mix)) * fadeK;
-    guideCol[i * 3] = r; guideCol[i * 3 + 1] = g; guideCol[i * 3 + 2] = bl;
+
+    let c;
+    if (guideMode === 3) {                       // rail: gold near the goal, mint near you
+      const mix = armed ? t : 1 - t;
+      const fadeK = 1 - clamp(Math.abs(gateD * t - 3) / 22, 0, 0.75);
+      c = [ (COL.gold[0] * mix + COL.mint[0] * (1 - mix)) * fadeK,
+            (COL.gold[1] * mix + COL.mint[1] * (1 - mix)) * fadeK,
+            (COL.gold[2] * mix + COL.mint[2] * (1 - mix)) * fadeK ];
+    } else {                                     // correction stub: amber, brightest at the tip
+      const k = 0.30 + 0.70 * t;
+      c = [COL.amber[0] * k, COL.amber[1] * k, COL.amber[2] * k];
+    }
+    guideCol[i * 3] = c[0]; guideCol[i * 3 + 1] = c[1]; guideCol[i * 3 + 2] = c[2];
   }
+  guideMat.opacity = guideReveal;
   guideGeo.attributes.position.needsUpdate = true;
   guideGeo.attributes.color.needsUpdate = true;
   guideGeo.setDrawRange(0, GUIDE_N);
 }
 
 /* ---------- compass maths: bearings in the planet-fixed map frame ---------- */
-/* map north = local +Y pole direction projected onto the tangent plane; 0° N, 90° E, clockwise */
 function bearingOf(dirL, uL) {
   const n = YUP.clone().projectOnPlane(uL);
-  if (n.lengthSq() < 0.04) return null;                 // near a pole: caller holds the last value
+  if (n.lengthSq() < 0.04) return null;
   n.normalize();
   const e = uL.clone().cross(n).normalize();
   return (Math.atan2(dirL.dot(e), dirL.dot(n)) * 180 / Math.PI + 360) % 360;
 }
 
-/* ---------- compass dial: heading-up, gate plotted as a wedge ---------- */
 const compassCv = document.getElementById('compass');
 const cctx = compassCv.getContext('2d');
 let showCompass = true;
 
-function drawCompass(headB, gateB, gateD) {
+function drawCompass(headB, gateB, gateD, half, ddRate, bearingOK) {
   if (!showCompass) { compassCv.style.display = 'none'; return; }
   compassCv.style.display = 'block';
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -781,7 +817,7 @@ function drawCompass(headB, gateB, gateD) {
   g.beginPath(); g.arc(cx, cy, r + 9, 0, 6.2832); g.fill();
   g.strokeStyle = 'rgba(234,244,255,0.32)'; g.lineWidth = 1; g.stroke();
 
-  const A = b => -Math.PI / 2 + (b - headB) * Math.PI / 180;   // relative bearing, clockwise from 12 o'clock
+  const A = b => -Math.PI / 2 + (b - headB) * Math.PI / 180;
 
   for (let b = 0; b < 360; b += 15) {
     const a = A(b), major = b % 45 === 0;
@@ -805,15 +841,34 @@ function drawCompass(headB, gateB, gateD) {
 
   const rel = ((gateB - headB + 540) % 360) - 180;
   const a = A(gateB);
+  const sharp = half <= 6;
   const hot = Math.abs(rel) < 35 ? COL.gold : (Math.abs(rel) > 120 ? COL.blood : COL.amber);
-  g.strokeStyle = `rgb(${hot[0] * 255 | 0},${hot[1] * 255 | 0},${hot[2] * 255 | 0})`;
-  g.lineWidth = 1.6;
-  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * (r - 22), cy + Math.sin(a) * (r - 22)); g.stroke();
-  g.beginPath();
-  g.moveTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
-  g.lineTo(cx + Math.cos(a + 0.24) * (r - 13), cy + Math.sin(a + 0.24) * (r - 13));
-  g.lineTo(cx + Math.cos(a - 0.24) * (r - 13), cy + Math.sin(a - 0.24) * (r - 13));
-  g.closePath(); g.fill();
+  const rgb = c => `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})`;
+
+  if (bearingOK) {
+    /* the sector IS the uncertainty: wide when far, narrow as you close in */
+    g.fillStyle = `rgba(${hot[0] * 255 | 0},${hot[1] * 255 | 0},${hot[2] * 255 | 0},${sharp ? 0.30 : 0.17})`;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.arc(cx, cy, r - 17, A(gateB - half), A(gateB + half), false);
+    g.closePath(); g.fill();
+
+    g.strokeStyle = rgb(hot);
+    g.lineWidth = sharp ? 2 : 1.1;
+    g.setLineDash(sharp ? [] : [4, 4]);
+    g.beginPath(); g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(a) * (r - 20), cy + Math.sin(a) * (r - 20));
+    g.stroke();
+    g.setLineDash([]);
+
+    if (sharp) {
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+      g.lineTo(cx + Math.cos(a + 0.24) * (r - 13), cy + Math.sin(a + 0.24) * (r - 13));
+      g.lineTo(cx + Math.cos(a - 0.24) * (r - 13), cy + Math.sin(a - 0.24) * (r - 13));
+      g.closePath(); g.fill();
+    }
+  }
 
   g.fillStyle = '#ff5a5a';
   g.beginPath();
@@ -822,14 +877,17 @@ function drawCompass(headB, gateB, gateD) {
 
   g.fillStyle = '#eaf4ff'; g.font = '11px ui-monospace,monospace';
   g.fillText(gateD.toFixed(1) + ' m', cx, cy - 5);
+
+  const closing = ddRate < -0.05;
+  g.fillStyle = !bearingOK ? '#ff9b9b' : (closing ? '#7bffb0' : (ddRate > 0.05 ? '#ff9b9b' : 'rgba(234,244,255,.7)'));
   g.font = '9px ui-monospace,monospace';
-  g.fillStyle = Math.abs(rel) < 35 ? '#ffd25e' : (Math.abs(rel) > 120 ? '#ff9b9b' : 'rgba(234,244,255,.8)');
-  const word = Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'TURN BACK' :
-    (rel > 0 ? 'bear right' : 'bear left'));
+  const word = !bearingOK ? 'NO FIX' :
+    closing ? 'closing ' + ddRate.toFixed(1) :
+    (ddRate > 0.05 ? 'opening +' + ddRate.toFixed(1) : 'holding');
   g.fillText(word, cx, cy + 7);
 
   g.fillStyle = 'rgba(234,244,255,.62)'; g.font = '9px ui-monospace,monospace';
-  g.fillText('HDG ' + String(Math.round(headB)).padStart(3, '0'), cx, SZ - 5);
+  g.fillText('HDG ' + String(Math.round(headB)).padStart(3, '0') + '  ±' + half.toFixed(0) + '°', cx, SZ - 5);
 }
 
 /* ---------- hero with Santa hat ---------- */
@@ -901,7 +959,9 @@ let air = false, airTime = 0, gs = RUN, score = 0, lives = 3, lap = 0, walked = 
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
 let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
 let world = 1, perfect = 0, streak = 0, regenFlash = 0, note = '', noteT = 0, grownCount = 0;
-let headB = 0, gateB = 0, lat = 90, lon = 0, gateLat = 90, gateLon = 0, bearingOK = true;
+let sightT = 0, sightCool = 0, sightsThisLap = 0, correctionsThisLap = 0, pathfinders = 0;
+let prevGateD = 0, ddRate = 0, gateHalf = 12, gateChimeT = 0, sfxOn = true;
+let headB = 0, gateB = 0, lat = 90, lon = 0, bearingOK = true;
 let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
@@ -914,6 +974,7 @@ const ui = document.getElementById('ui');
 const baseEl = document.getElementById('stickBase'), knobEl = document.getElementById('stickKnob');
 const bJump = document.getElementById('bJump'), bTilt = document.getElementById('bTilt');
 const bAssist = document.getElementById('bAssist'), bFull = document.getElementById('bFull');
+const bAid = document.getElementById('bAid'), bSight = document.getElementById('bSight');
 const usingUI = () => ui.classList.contains('on');
 if (TOUCH_UI) ui.classList.add('on');
 
@@ -989,6 +1050,9 @@ window.addEventListener('pointercancel', e => {
 });
 
 bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); jump(); });
+bAid.addEventListener('pointerdown', e => { e.preventDefault(); acx(); cycleAid(); });
+bSight.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
+compassCv.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
 bTilt.addEventListener('pointerdown', e => {
   e.preventDefault(); acx();
   tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0;
@@ -1017,18 +1081,33 @@ window.addEventListener('deviceorientation', e => {
 });
 window.addEventListener('orientationchange', () => { betaBase = null; setTimeout(onResize, 120); });
 
+function cycleAid() {
+  guideMode = (guideMode + 1) % GUIDEMODE.length;
+  guideReveal = 0; offCourseT = 0; correctingFlag = false;
+  setNote('aid: ' + GUIDEMODE[guideMode]);
+}
+function doSight() {
+  if (dead) return;
+  if (sightCool > 0) { setNote('sight cooling down ' + sightCool.toFixed(1) + ' s'); return; }
+  sightT = SIGHT_DUR; sightCool = SIGHT_COOL; sightsThisLap++;
+  bell(1760, 0.22, 0.04);
+  setNote('sight taken — bearing sharp for ' + SIGHT_DUR.toFixed(1) + ' s');
+}
+
 function reset() {
   pos.set(0, R, 0); heading.set(0, 0, 1); vel.set(0, 0, 0); travel.set(0, 0, 1); camF.set(0, 0, 1);
   air = false; airTime = 0; gs = RUN; score = 0; lives = 3; lap = 0; walked = 0; bumps = 0;
   invuln = 0; hitCool = 0; dead = false; phase = 0; pool = [];
   armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0; lapLog = [];
   world = 1; perfect = 0; streak = 0; regenFlash = 0; note = ''; noteT = 0;
+  sightT = 0; sightCool = 0; sightsThisLap = 0; correctionsThisLap = 0; pathfinders = 0;
+  prevGateD = 0; ddRate = 0; guideReveal = 0; offCourseT = 0; correctingFlag = false;
   newWorld(SPAWN); clearTrail(); seedSnow();
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   cam.up.copy(cam.position).normalize();
   cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
   stream(18, COL.mint, heading, 2.2);
-  setNote('lap 1 started — follow the mint ribbon out, close it in gold');
+  setNote('lap 1 — aid ' + GUIDEMODE[guideMode] + ': read the dial, close the distance');
 }
 
 /* ---------- sound ---------- */
@@ -1117,7 +1196,6 @@ function puff(n, col, speed, at) {
       life: 0.4 + Math.random() * 0.4, c: col
     });
 }
-/* a directed stream — used for lap start (mint, out along your heading) */
 function stream(n, col, dirv, speed) {
   const u = pos.clone().normalize();
   for (let i = 0; i < n && pool.length < PM; i++) {
@@ -1264,6 +1342,9 @@ function step(dt, t) {
   const mag = clamp(kb + stick.turn + tiltMag, -1, 1);
   assistNote = '';
 
+  sightT = Math.max(0, sightT - dt);
+  sightCool = Math.max(0, sightCool - dt);
+
   const u0 = pos.clone().normalize();
   heading.projectOnPlane(u0);
   if (heading.lengthSq() < 1e-8) heading.set(1, 0, 0).projectOnPlane(u0);
@@ -1326,6 +1407,19 @@ function step(dt, t) {
   lapTime += dt;
 
   const gateD = gateDistance(q);
+  const raw = dt > 0 ? (gateD - prevGateD) / dt : 0;
+  prevGateD = gateD;
+  ddRate += (raw - ddRate) * Math.min(1, dt * 4);
+
+  /* proximity chime: the goal gets louder and faster as you close in */
+  if (sfxOn && !dead && gateD < 22) {
+    gateChimeT -= dt;
+    if (gateChimeT <= 0) {
+      bell(1300 + (22 - gateD) * 18, 0.22, 0.010 + 0.028 * (1 - gateD / 22));
+      gateChimeT = clamp(0.30 + gateD * 0.12, 0.45, 3.1);
+    }
+  }
+
   if (!armed && gateD > ARM_DIST) {
     armed = true;
     stream(14, COL.amber, heading, 1.8);
@@ -1338,15 +1432,20 @@ function step(dt, t) {
     bestLap = Math.max(bestLap, lapGifts);
     const gateWorld = gate.position.clone().applyQuaternion(q);
 
-    /* lap END is gold; a perfect lap adds white-gold plus an ice-blue shockwave */
     puff(30, COL.amber, 2.2, gateWorld);
     bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
+
+    let navClean = sightsThisLap === 0 && correctionsThisLap === 0;
+    if (navClean) {
+      score += PATHFINDER_BONUS; pathfinders++;
+      bell(659.25, 0.6, 0.05); jingle([880, 1174.7], 0.1, 0.04);
+    }
 
     if (full) {
       streak++;
       const bonus = PERFECT_BONUS + STREAK_STEP * (streak - 1);
       score += bonus; perfect++;
-      lapLog.unshift(`★ PERFECT ${lapGifts}/${GIFTS}  +${bonus}  streak ${streak}  ${lapTime.toFixed(0)} s`);
+      lapLog.unshift(`★ PERFECT ${lapGifts}/${GIFTS}  +${bonus}` + (navClean ? `  +${PATHFINDER_BONUS} pathfinder` : '') + `  ${lapTime.toFixed(0)} s`);
       puff(40, COL.white, 2.8, gateWorld);
 
       if (REGEN) {
@@ -1357,23 +1456,24 @@ function step(dt, t) {
         newWorld(localDir());
         if (REGEN_CLEAR_TRAIL) clearTrail();
         regenFlash = 1;
-        setNote(`✨ WORLD ${world} — every gift delivered, planet remade`);
+        setNote(`✨ WORLD ${world} — every gift delivered${navClean ? ', and found your own way' : ''}`);
         bell(1568.0, 0.9, 0.06); jingle([2093.0, 2637.0, 3136.0], 0.1, 0.045);
       } else {
-        setNote(`★ PERFECT lap — +${bonus}`);
+        setNote(`★ PERFECT lap — +${bonus}${navClean ? ' · pathfinder +' + PATHFINDER_BONUS : ''}`);
         gifts.forEach(o => { o.got = false; o.node.visible = true; });
       }
     } else {
       streak = 0;
-      lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s · restocked`);
-      setNote(`lap closed ${lapGifts}/${GIFTS} — same planet, ${GIFTS - lapGifts} restocked`);
+      lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s` +
+                     (navClean ? ` · pathfinder +${PATHFINDER_BONUS}` : ' · restocked'));
+      setNote(`lap closed ${lapGifts}/${GIFTS}${navClean ? ' · pathfinder +' + PATHFINDER_BONUS : ' · same planet, ' + (GIFTS - lapGifts) + ' restocked'}`);
       gifts.forEach(o => { o.got = false; o.node.visible = true; });
     }
 
     if (lapLog.length > 3) lapLog.pop();
     lap++;
     armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0;
-    /* a new lap STARTS here, in mint, streaming out along your heading */
+    sightsThisLap = 0; correctionsThisLap = 0; offCourseT = 0; correctingFlag = false;
     stream(22, COL.mint, heading, 2.4);
     bell(660, 0.35, 0.04);
   }
@@ -1546,8 +1646,10 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
   if (e.code === 'KeyB') assist = !assist;
   if (e.code === 'KeyU') ui.classList.toggle('on');
-  if (e.code === 'KeyP') { showGuide = !showGuide; }
+  if (e.code === 'KeyP') cycleAid();
+  if (e.code === 'KeyH') doSight();
   if (e.code === 'KeyI') { showCompass = !showCompass; }
+  if (e.code === 'KeyK') { sfxOn = !sfxOn; setNote('proximity chime ' + (sfxOn ? 'on' : 'off')); }
   if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
   if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; }
   if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; }
@@ -1602,12 +1704,11 @@ renderer.setAnimationLoop(tms => {
   stepSnow(dt, t, pos.clone().normalize());
   stepGarlands(t);
   setGateLook(t, armed);
-  stepGuide();
   tickMusic();
   starGrp.rotation.z = t * 0.05;
   starGrp.scale.setScalar(1 + 0.08 * Math.sin(t * 1.7));
 
-  /* compass readings, in the planet-fixed map frame */
+  /* readings: bearings in the planet-fixed map frame, uncertainty from distance */
   const qinv = surface.quaternion.clone().invert();
   const uL = pos.clone().applyQuaternion(qinv).normalize();
   const hL = heading.clone().applyQuaternion(qinv);
@@ -1618,11 +1719,16 @@ renderer.setAnimationLoop(tms => {
   if (gb !== null) gateB = gb;
   lat = Math.asin(clamp(uL.y, -1, 1)) * 180 / Math.PI;
   lon = (Math.atan2(uL.x, uL.z) * 180 / Math.PI + 360) % 360;
-  const gd = gate.position.clone().normalize();
-  gateLat = Math.asin(clamp(gd.y, -1, 1)) * 180 / Math.PI;
-  gateLon = (Math.atan2(gd.x, gd.z) * 180 / Math.PI + 360) % 360;
+
+  gateHalf = guideMode === 0
+    ? clamp(10 + 1.2 * res.gateD, 12, 45)
+    : clamp(4 + 0.9 * res.gateD, 4, 30);
+  if (armed) gateHalf *= 0.65;
+  if (sightT > 0) gateHalf = SIGHT_HALF;
+
   const rel = ((gateB - headB + 540) % 360) - 180;
-  drawCompass(headB, gateB, res.gateD);
+  stepGuide(dt, res.gateD, Math.abs(rel), ddRate);
+  drawCompass(headB, gateB, res.gateD, gateHalf, ddRate, bearingOK);
 
   let live = 0, left = 0;
   for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) live++;
@@ -1633,30 +1739,31 @@ renderer.setAnimationLoop(tms => {
   const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
   const mapSize = sun.shadow.mapSize.width;
   const peak = (JUMP * JUMP) / (2 * G);
-  const gateWord = Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'behind you' :
+  const gateWord = !bearingOK ? 'no fix' : Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'behind you' :
     (rel > 0 ? rel.toFixed(0) + '° right' : (-rel).toFixed(0) + '° left'));
+  const trend = ddRate < -0.05 ? 'closing ' + ddRate.toFixed(2) : (ddRate > 0.05 ? 'opening +' + ddRate.toFixed(2) : 'holding');
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
-    `world ${world}   score ${score}   perfect ${perfect}   streak ${streak}\n` +
+    `world ${world}   score ${score}   perfect ${perfect}   streak ${streak}   pathfinder ${pathfinders}\n` +
     `best score ${best}   best lap ${bestLap}/${GIFTS}   best world ${bestWorld}\n` +
     `hearts ${'❤'.repeat(Math.max(0, lives)) || '—'}   h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s\n` +
     `${air ? `airborne ${airTime.toFixed(2)}s / ${AIR_MAX.toFixed(1)}s max` : 'planted'}   peak jump ${peak.toFixed(2)} m\n` +
     `gifts ${gauge(lapGifts / GIFTS, 18)} ${lapGifts}/${GIFTS}   ${left} in field\n` +
     `${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s · build ${grownCount}/${growables.length}\n` +
-    `gate ${res.gateD.toFixed(1)} m ${gateWord}${armed && res.gateD < GATE_HIT ? ' (CROSS IT)' : ''}\n` +
-    `compass  head ${bearingOK ? String(Math.round(headB)).padStart(3, '0') + '°' : '--'} · gate ${bearingOK ? String(Math.round(gateB)).padStart(3, '0') + '°' : '--'}   guide ${showGuide ? 'on' : 'off'}\n` +
-    `map      you lat ${dms(lat)} lon ${dms(lon)}   gate lat ${dms(gateLat)} lon ${dms(gateLon)}\n` +
+    `gate ${res.gateD.toFixed(1)} m ${gateWord} · ${trend}${armed && res.gateD < GATE_HIT ? '  CROSS IT' : ''}\n` +
+    `dial ${GUIDEMODE[guideMode]}  head ${bearingOK ? String(Math.round(headB)).padStart(3, '0') : '--'}°  gate ${bearingOK ? String(Math.round(gateB)).padStart(3, '0') : '--'}° ±${gateHalf.toFixed(0)}°\n` +
+    `sights ${sightsThisLap}/${correctionsThisLap ? correctionsThisLap : 0} used  ${sightCool > 0 ? 'sight in ' + sightCool.toFixed(1) + 's' : 'sight ready'}  you lat ${dms(lat)} lon ${dms(lon)}\n` +
     `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
-    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
+    `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}  chime ${sfxOn ? 'on' : 'off'}\n` +
     `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}  q${q} (${mapSize}px, dpr ${renderer.getPixelRatio()})\n` +
     (note ? note + '\n' : '') +
     (lapLog.length ? lapLog.join('\n') : '') +
     (dead ? '\nGAME OVER — press R' : '');
 
   tip.textContent = usingUI()
-    ? 'gold wedge on the dial = turn needed to face the gate · mint ribbon points out, gold ribbon points home · perfect lap remakes the planet'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · P guide line · I compass · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
+    ? 'tap the dial or SIGHT for a sharp bearing (7 s cooldown) · AID cycles blind/scout/correct/rail · clean lap = +50 pathfinder'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · H sight · P aid mode (blind/scout/correct/rail) · I dial · K chime · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
 
   adapt(dt);
   renderer.render(scene, cam);
