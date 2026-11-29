@@ -77,9 +77,8 @@ const PR = 0.22, HEAD = 0.42, PICKUP = 0.48, BOUNCE = 0.6;
 const TURN = 2.0, SPIN = 0.02, ACCEL = 3.0, TRAIL = 4.0;
 const S = 1.25;
 
-/* ballistic flight ceiling: up-time + down-time + slack. No jump may outlive this. */
-const AIR_MAX = 2 * JUMP / G + 0.6;
-const MAX_H = R + 8;                       // failsafe: physics can never fling the player this far
+const AIR_MAX = 2 * JUMP / G + 0.6;   // ballistic ceiling: no jump may outlive this
+const MAX_H = R + 8;                  // failsafe: physics can never fling the player this far
 
 const SHELL = R * 1.06, CAM_MIN = SHELL + 0.4;
 const CAM_BACK = 3.0, CAM_H = TOUCH_UI ? 4.6 : 4.0, CAM_AHEAD = 3.0;
@@ -91,10 +90,19 @@ const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 
 const LAPCOL = [[0.95,0.97,1.0],[1.0,0.55,0.55],[0.7,1.0,0.78],[1.0,0.83,0.42],[0.85,0.75,1.0]];
 
 /* ---------- the lap rule ----------
-   A lap is a circuit of the gate: get ARM_DIST away from it, travel at least
-   MIN_RUN metres, then cross it again (within GATE_HIT). Gifts stay gone until
-   the circuit closes; the pool refills only then. */
+   A lap is a circuit of the gate: get ARM_DIST away, travel at least MIN_RUN
+   metres, then cross it again (within GATE_HIT). */
 const GATE_HIT = 0.9, ARM_DIST = 6, MIN_RUN = 22;
+
+/* ---------- world regeneration ----------
+   A lap that collects EVERY gift closes the circuit and re-makes the planet:
+   new terrain, new light garlands, a new gift field, new gate at your feet.
+   A partial lap keeps the same planet and restocks what you missed — otherwise
+   one imperfect lap would make a perfect lap permanently unreachable. */
+const REGEN = true;                    // false = one planet forever (previous behaviour)
+const PERFECT_BONUS = 100, STREAK_STEP = 25;
+const REGEN_CLEAR_TRAIL = false;       // true = a new world wipes your tracks
+const GROW_DELAY = 0.65, GROW_DUR = 0.4;
 
 const MAXSNOW = 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
@@ -102,6 +110,7 @@ const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHT
 let store = null; try { store = window.localStorage; } catch (e) {}
 let best = +(store && store.best) || 0;
 let bestLap = +(store && store.bestLap) || 0;
+let bestWorld = +(store && store.bestWorld) || 0;
 
 /* ---------- renderer ---------- */
 const renderer = new THREE.WebGLRenderer({
@@ -147,7 +156,7 @@ let snowBudget = PRESETS[q].snow;
 const starGrp = new THREE.Group();
 const starMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.95,
   blending: THREE.AdditiveBlending, depthWrite: false });
-for (const s of [[0.28, 2.4, 0.28], [2.4, 0.28, 0.28], [0.28, 0.28, 2.4]]) {
+for (const s of [[0.28, 2.4, 0.28], [2.4, 0.28, 0.28], [0.28, 0.028, 2.4]]) {
   const m = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), starMat);
   m.scale.set(s[0], s[1], s[2]); starGrp.add(m);
 }
@@ -230,9 +239,10 @@ function applyQuality() {
   onResize();
 }
 
-/* ---------- surface ---------- */
+/* ---------- surface: features + garlands, both rebuildable per world ---------- */
 const surface = new THREE.Group(); scene.add(surface);
 const features = new THREE.Group(); surface.add(features);
+const garlandHolder = new THREE.Group(); surface.add(garlandHolder);
 
 const YUP = new THREE.Vector3(0, 1, 0);
 const ZUP = new THREE.Vector3(0, 0, 1);
@@ -253,15 +263,23 @@ const wireMat = new THREE.MeshStandardMaterial({ color: 0x1e2c26, roughness: 0.8
 const giftMats = [0xc8312f, 0x2f7d4f, 0x2f5f9c, 0xb9479b, 0xcfa43a].map(
   c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
 
-let trees = [], fences = [], holly = [], gifts = [], blockers = [];
+let trees = [], fences = [], holly = [], gifts = [], blockers = [], growables = [];
 
-function randDir(minSep, spread) {
-  const lim = Math.cos(minSep / R);
+/* player position expressed in surface-local space: the reference for all keep-outs */
+function localDir() {
+  return pos.clone().applyQuaternion(surface.quaternion.clone().invert()).normalize();
+}
+
+/* minSep metres and (optionally) spread radians away from ref */
+function randDir(minSep, ref, spread) {
+  const home = ref || SPAWN;
+  const tooClose = Math.cos(minSep / R);
   const cap = spread !== undefined ? Math.cos(spread) : -1;
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 160; i++) {
     const d = new THREE.Vector3().randomDirection();
-    if (d.y >= lim) continue;
-    if (cap > -1 && d.y < cap) continue;
+    const c = d.dot(home);
+    if (c > tooClose) continue;
+    if (cap > -1 && c < cap) continue;
     return d;
   }
   return new THREE.Vector3().randomDirection();
@@ -277,7 +295,7 @@ function orient(group, dir, lift) {
   group.position.copy(dir).multiplyScalar(R + (lift || 0));
   group.quaternion.setFromUnitVectors(YUP, dir);
 }
-function bar(from, to, thick, mat, group) {
+function beam(from, to, thick, mat, group) {
   const len = to.distanceTo(from);
   if (len < 1e-3) return null;
   const m = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len), mat);
@@ -287,19 +305,24 @@ function bar(from, to, thick, mat, group) {
   return m;
 }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-function clearFeatures() {
-  while (features.children.length) {
-    const c = features.pop();
+function mkGrow(d, home) {
+  const ang = Math.acos(clamp(d.dot(home), -1, 1));
+  return { delay: 0.05 + (ang / Math.PI) * GROW_DELAY, dur: GROW_DUR, t: 0, on: false, done: false };
+}
+function clearGroup(holder) {
+  while (holder.children.length) {
+    const c = holder.pop();
     c.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }
 }
 
-function gen() {
-  clearFeatures();
-  trees = []; fences = []; holly = []; gifts = []; blockers = [];
+function gen(ref) {
+  clearGroup(features);
+  const home = (ref || localDir()).clone().normalize();
+  trees = []; fences = []; holly = []; gifts = []; blockers = []; growables = [];
 
   for (let i = 0; i < TREES; i++) {
-    const dir = randDir(1.4, YARD);
+    const dir = randDir(1.4, home, YARD);
     const h = (0.5 + Math.random() * 0.6) * S;
     const g = new THREE.Group(); orient(g, dir);
     const trunkH = h * 0.32;
@@ -330,19 +353,22 @@ function gen() {
       st.scale.set(1, 1.5, 1); g.add(st);
     }
     features.add(g);
-    trees.push({ dir, h, r: 0.14 * S, group: g, phase: Math.random() * 6.28, tilt: 0.035 + Math.random() * 0.035 });
-    blockers.push({ dir, r: 0.14 * S, h });
+    const node = { dir, h, r: 0.14 * S, node: g, phase: Math.random() * 6.28,
+      tilt: 0.035 + Math.random() * 0.035, grow: mkGrow(dir, home) };
+    node.node = g;
+    trees.push(node); blockers.push(node); growables.push(node);
   }
 
   const fenceLim = Math.cos(KEEP_OUT / R), yardLim = Math.cos(YARD);
   for (let i = 0; i < FENCES; i++) {
-    let a, b, span;
-    for (let k = 0; k < 30; k++) {
-      a = randDir(1.7, YARD);
+    let a, b;
+    for (let k = 0; k < 40; k++) {
+      a = randDir(1.7, home, YARD);
       const t0 = new THREE.Vector3().randomDirection().cross(a).normalize();
-      span = 0.9 + Math.random() * 1.1;
+      const span = 0.9 + Math.random() * 1.1;
       b = slerpDir(a, a.clone().addScaledVector(t0, span / R).normalize(), 1);
-      if (b.y < fenceLim && b.y >= yardLim) break;
+      const bd = b.dot(home);
+      if (bd < fenceLim && bd >= yardLim) break;
     }
     const h = (0.17 + Math.random() * 0.10) * S;
     const posts = 3 + Math.floor(Math.random() * 3);
@@ -362,18 +388,19 @@ function gen() {
       cap.position.copy(at(p, h + 0.014)); cap.castShadow = true; g.add(cap);
     });
     for (let s = 1; s <= posts; s++) {
-      bar(at(locals[s - 1], h * 0.80), at(locals[s], h * 0.80), 0.028 * S, candyRed, g);
-      bar(at(locals[s - 1], h * 0.42), at(locals[s], h * 0.42), 0.028 * S, candyWhite, g);
+      beam(at(locals[s - 1], h * 0.80), at(locals[s], h * 0.80), 0.028 * S, candyRed, g);
+      beam(at(locals[s - 1], h * 0.42), at(locals[s], h * 0.42), 0.028 * S, candyWhite, g);
     }
     for (let s = 1; s <= posts; s += 2) {
-      bar(at(locals[s - 1], h * 0.20), at(locals[s], h * 0.86), 0.020 * S, candyWhite, g);
+      beam(at(locals[s - 1], h * 0.20), at(locals[s], h * 0.86), 0.020 * S, candyWhite, g);
     }
     features.add(g);
-    fences.push({ a, b, h, r: 0.07 * S });
+    const f = { a, b, h, r: 0.07 * S, node: g, grow: mkGrow(a, home) };
+    fences.push(f); growables.push(f);
   }
 
   for (let i = 0; i < HOLLY; i++) {
-    const dir = randDir(1.7, YARD);
+    const dir = randDir(1.7, home, YARD);
     const h = (0.18 + Math.random() * 0.18) * S;
     const g = new THREE.Group(); orient(g, dir);
     const body = new THREE.Mesh(new THREE.IcosahedronGeometry(h * 0.5, 0), hollyMat);
@@ -384,28 +411,30 @@ function gen() {
       bd.castShadow = true; g.add(bd);
     }
     features.add(g);
-    holly.push({ dir, h, r: 0.17 * S, group: g });
+    const o = { dir, h, r: 0.17 * S, node: g, grow: mkGrow(dir, home) };
+    holly.push(o); growables.push(o);
   }
 
   for (let i = 0; i < GIFTS; i++) {
-    const dir = randDir(1.2, YARD);
+    const dir = randDir(1.2, home, YARD);
     const h = (0.16 + Math.random() * 0.85) * S;
     const g = new THREE.Group(); orient(g, dir);
     const box = new THREE.Group(); g.add(box);
     const s = (0.12 + Math.random() * 0.05) * S;
     const lid = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), pick(giftMats));
     lid.castShadow = true; box.add(lid);
-    bar(new THREE.Vector3(-s * 0.55, 0, 0), new THREE.Vector3(s * 0.55, 0, 0), 0.026 * S, ribbonMat, box);
-    bar(new THREE.Vector3(0, 0, -s * 0.55), new THREE.Vector3(0, 0, s * 0.55), 0.026 * S, ribbonMat, box);
+    beam(new THREE.Vector3(-s * 0.55, 0, 0), new THREE.Vector3(s * 0.55, 0, 0), 0.026 * S, ribbonMat, box);
+    beam(new THREE.Vector3(0, 0, -s * 0.55), new THREE.Vector3(0, 0, s * 0.55), 0.026 * S, ribbonMat, box);
     const bow = new THREE.Mesh(new THREE.BoxGeometry(s * 0.34, s * 0.18, s * 0.10), ribbonMat);
     bow.position.y = s * 0.58; box.add(bow);
     features.add(g);
-    gifts.push({ dir, h, group: g, box, got: false, phase: Math.random() * 6.28,
-      spin: (Math.random() - 0.5) * 0.9, cur: h, size: s });
+    const o = { dir, h, node: g, box, got: false, phase: Math.random() * 6.28,
+      spin: (Math.random() - 0.5) * 0.9, cur: h, size: s, grow: mkGrow(dir, home) };
+    gifts.push(o); growables.push(o);
   }
 
   for (let i = 0; i < MEN; i++) {
-    const dir = randDir(1.9, YARD);
+    const dir = randDir(1.9, home, YARD);
     const g = new THREE.Group(); orient(g, dir);
     for (const [r, y] of [[0.14, 0.14], [0.10, 0.36], [0.07, 0.52]]) {
       const m = new THREE.Mesh(new THREE.SphereGeometry(r * S, 12, 12), snowMat);
@@ -420,14 +449,19 @@ function gen() {
     const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * S, 0.06 * S, 0.07 * S, 8), coalMat);
     hat.position.y = 0.63 * S; hat.castShadow = true; g.add(hat);
     features.add(g);
-    blockers.push({ dir, r: 0.17 * S, h: 0.63 * S });
+    const o = { dir, r: 0.17 * S, h: 0.63 * S, node: g, grow: mkGrow(dir, home) };
+    blockers.push(o); growables.push(o);
   }
 }
 
-/* ---------- garlands: draped strings, no shadow casting ---------- */
 let garlands = [];
+function clearGarlands() {
+  clearGroup(garlandHolder);
+  garlands = [];
+}
 function buildGarlands() {
   const LIGHTCOL = [[1.0,0.30,0.32],[0.35,1.0,0.55],[1.0,0.82,0.36],[0.45,0.72,1.0]];
+  clearGarlands();
   for (let i = 0; i < RINGS; i++) {
     const n = new THREE.Vector3().randomDirection().normalize();
     let a = new THREE.Vector3(1, 0, 0);
@@ -454,7 +488,7 @@ function buildGarlands() {
       new THREE.TubeGeometry(curve, PRESETS[q].sub >= 4 ? SEGS * 2 : SEGS, 0.010 * S, 4, true), wireMat);
     wire.castShadow = false;
     wire.frustumCulled = false;
-    surface.add(wire);
+    garlandHolder.add(wire);
 
     for (let k = 0; k < LIGHTS; k++) {
       const th = k / LIGHTS * Math.PI * 2;
@@ -465,13 +499,13 @@ function buildGarlands() {
       const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...base) });
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.030 * S, 8, 8), mat);
       bulb.position.copy(p); bulb.castShadow = false; bulb.frustumCulled = false;
-      surface.add(bulb);
+      garlandHolder.add(bulb);
 
       const haloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...base),
         transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
       const halo = new THREE.Mesh(new THREE.SphereGeometry(0.085 * S, 8, 8), haloMat);
       halo.position.copy(p); halo.frustumCulled = false;
-      surface.add(halo);
+      garlandHolder.add(halo);
 
       garlands.push({ mat, haloMat, base, bulb, halo, home: p.clone(), d: d.clone(), phase: k * 0.55 + i * 1.7 });
     }
@@ -486,6 +520,24 @@ function stepGarlands(t) {
     const p = g.home.clone().addScaledVector(g.d, bob);
     g.bulb.position.copy(p); g.halo.position.copy(p);
   }
+}
+
+/* the new world grows in, radiating outward from where you stand */
+function stepGrow(dt) {
+  let grown = 0;
+  for (const o of growables) {
+    const g = o.grow;
+    if (g.done) { grown++; continue; }
+    g.t += dt;
+    if (g.t >= g.delay) g.on = true;
+    if (!g.on) continue;
+    const k = Math.min(1, (g.t - g.delay) / g.dur);
+    const s = k * k * (3 - 2 * k);
+    const pop = 1 + 0.12 * Math.sin(Math.PI * k);
+    o.node.scale.setScalar((0.05 + 0.95 * s) * pop);
+    if (k >= 1) { g.done = true; o.node.scale.setScalar(1); grown++; }
+  }
+  return grown;
 }
 
 /* ---------- falling snow ---------- */
@@ -596,11 +648,19 @@ function clearTrail() {
   tLife.fill(0); tGeo.attributes.life.needsUpdate = true;
   trailIdx = 0; footSide = 0; sinceSample = 0;
 }
-/* the gate is marked ONCE, at the spawn point, and never moves again */
+/* the gate is marked once per world, at the point you are standing on */
 function markGate() {
   const lp = pos.clone().applyQuaternion(surface.quaternion.clone().invert()).setLength(R + FOOT_LIFT);
   gate.position.copy(lp);
   gate.quaternion.setFromUnitVectors(ZUP, lp.clone().normalize());
+  gate.scale.setScalar(1);
+}
+
+/* one whole planet: terrain, garlands, gate */
+function newWorld(ref) {
+  gen(ref);
+  buildGarlands();
+  markGate();
 }
 
 /* ---------- hero with Santa hat ---------- */
@@ -671,6 +731,7 @@ let camF = new THREE.Vector3(0, 0, 1);
 let air = false, airTime = 0, gs = RUN, score = 0, lives = 3, lap = 0, walked = 0, bumps = 0;
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
 let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
+let world = 1, perfect = 0, streak = 0, regenFlash = 0, note = '', noteT = 0, grownCount = 0;
 let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
@@ -791,7 +852,8 @@ function reset() {
   air = false; airTime = 0; gs = RUN; score = 0; lives = 3; lap = 0; walked = 0; bumps = 0;
   invuln = 0; hitCool = 0; dead = false; phase = 0; pool = [];
   armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0; lapLog = [];
-  gen(); clearTrail(); markGate(); seedSnow();
+  world = 1; perfect = 0; streak = 0; regenFlash = 0; note = ''; noteT = 0;
+  newWorld(SPAWN); clearTrail(); seedSnow();
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   cam.up.copy(cam.position).normalize();
   cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
@@ -875,11 +937,12 @@ function tickMusic() {
   }
 }
 
-function puff(n, col, speed) {
+function puff(n, col, speed, at) {
+  const origin = at || pos;
   for (let i = 0; i < n && pool.length < PM; i++)
     pool.push({
-      p: pos.clone(),
-      v: new THREE.Vector3().randomDirection().multiplyScalar(speed).addScaledVector(pos.clone().normalize(), speed * 0.4),
+      p: origin.clone(),
+      v: new THREE.Vector3().randomDirection().multiplyScalar(speed).addScaledVector(origin.clone().normalize(), speed * 0.4),
       life: 0.4 + Math.random() * 0.4, c: col
     });
 }
@@ -903,7 +966,7 @@ function turn(dt, mag, u) {
   heading.normalize();
 }
 
-/* ---------- collision ---------- */
+/* ---------- collision (grown objects only) ---------- */
 function fenceClosest(f, u, q) {
   let best = 1e9, bd = null;
   for (let i = 0; i <= 10; i++) {
@@ -920,6 +983,7 @@ function collide(q) {
   const hgt = pos.length() - R;
 
   for (const bl of blockers) {
+    if (!bl.grow.on) continue;
     const ref = bl.dir.clone().applyQuaternion(q);
     const ang = Math.acos(Math.min(1, ref.dot(u))) * R;
     if (ang > bl.r + PR || hgt > bl.h + PR * 0.4) continue;
@@ -939,6 +1003,7 @@ function collide(q) {
   }
 
   for (const f of fences) {
+    if (!f.grow.on) continue;
     const c = fenceClosest(f, u, q);
     if (c.ang > f.r + PR || hgt > f.h + PR * 0.4) continue;
     const out = u.clone().addScaledVector(c.dir, -c.dir.dot(u));
@@ -966,9 +1031,10 @@ function collect(q) {
     const rel = wp.clone().sub(feet);
     const t = Math.max(0, Math.min(1, rel.dot(seg) / seg.lengthSq()));
     const d = wp.distanceTo(feet.clone().addScaledVector(seg, t));
+    if (!o.grow.done) continue;                 // not collectable until it has fully grown in
     nearest = Math.min(nearest, d);
     if (d < PICKUP) {
-      o.got = true; o.group.visible = false; score += 10; lapGifts++;
+      o.got = true; o.node.visible = false; score += 10; lapGifts++;
       bell(UP[0], 0.5, 0.06); jingle(UP.slice(1), 0.07, 0.045);
       pool.push({ p: wp, v: wp.clone().normalize().multiplyScalar(1.5), life: 0.6, c: [1.0, 0.83, 0.4] });
     }
@@ -992,9 +1058,10 @@ function threat(q) {
     const g = Math.acos(Math.min(1, ref.dot(u))) * R - reach - PR;
     if (g < gap) { gap = g; kind = name; }
   };
-  for (const b of blockers) test(b.dir, b.r, 'tree');
-  for (const s of holly) test(s.dir, s.r, 'holly');
+  for (const b of blockers) if (b.grow.on) test(b.dir, b.r, 'tree');
+  for (const s of holly) if (s.grow.on) test(s.dir, s.r, 'holly');
   for (const f of fences) {
+    if (!f.grow.on) continue;
     const c = fenceClosest(f, u, q);
     const to = c.dir.clone().multiplyScalar(R).sub(here);
     if (heading.dot(to) <= 0) continue;
@@ -1003,6 +1070,8 @@ function threat(q) {
   }
   return { gap, kind };
 }
+
+function setNote(s) { note = s; noteT = 4; }
 
 /* ---------- step ---------- */
 function step(dt, t) {
@@ -1046,7 +1115,6 @@ function step(dt, t) {
       if (sinceSample >= SAMPLE) { sinceSample = 0; pushFoot(0.75); }
     }
   } else {
-    /* one gravity application, one integration */
     vel.addScaledVector(u, -G * dt);
     pos.addScaledVector(vel, dt);
     airTime += dt;
@@ -1062,11 +1130,13 @@ function step(dt, t) {
       pushFoot(1);
       puff(9, [0.96, 0.98, 1.0], 1.4); tone(190, 0.09, 'triangle', 0.035);
     } else if (h > MAX_H) {
-      pos.setLength(MAX_H);                 // failsafe: bad velocity can never fling the camera
+      pos.setLength(MAX_H);
     }
   }
 
-  /* ---- the lap rule: circuit of the gate ---- */
+  grownCount = stepGrow(dt);
+
+  /* ---- the lap rule, and what a lap is worth ---- */
   const moved = air ? vel.clone().projectOnPlane(u).length() * dt : gs * dt;
   sinceGate += moved;
   lapTime += dt;
@@ -1075,13 +1145,43 @@ function step(dt, t) {
   if (!armed && gateD > ARM_DIST) armed = true;
 
   if (armed && gateD < GATE_HIT && sinceGate >= MIN_RUN) {
+    const full = lapGifts >= GIFTS;
     bestLap = Math.max(bestLap, lapGifts);
-    lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s`);
+
+    if (full) {
+      streak++;
+      const bonus = PERFECT_BONUS + STREAK_STEP * (streak - 1);
+      score += bonus;
+      perfect++;
+      lapLog.unshift(`★ PERFECT ${lapGifts}/${GIFTS}  +${bonus}  streak ${streak}  ${lapTime.toFixed(0)} s`);
+      bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
+
+      if (REGEN) {
+        world++;
+        bestWorld = Math.max(bestWorld, world);
+        try { if (store) store.bestWorld = bestWorld; } catch (e) {}
+        const burstAt = gate.position.clone().applyQuaternion(q);
+        puff(60, [1.0, 0.85, 0.42], 3.2, burstAt);
+        newWorld(localDir());                 // new terrain, new garlands, new gate at your feet
+        if (REGEN_CLEAR_TRAIL) clearTrail();
+        regenFlash = 1;
+        setNote(`✨ WORLD ${world} — every gift delivered, planet remade`);
+        bell(1568.0, 0.9, 0.06); jingle([2093.0, 2637.0, 3136.0], 0.1, 0.045);
+      } else {
+        setNote(`★ PERFECT lap — +${bonus}`);
+        gifts.forEach(o => { o.got = false; o.node.visible = true; });
+      }
+    } else {
+      streak = 0;
+      lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s · restocked`);
+      bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
+      setNote(`lap closed ${lapGifts}/${GIFTS} — same planet, ${GIFTS - lapGifts} restocked`);
+      gifts.forEach(o => { o.got = false; o.node.visible = true; });   // anti-soft-lock
+    }
+
     if (lapLog.length > 3) lapLog.pop();
     lap++;
-    gifts.forEach(o => { o.got = false; o.group.visible = true; });   /* refill only when the circuit closes */
     armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0;
-    bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
   }
 
   for (const o of gifts) {
@@ -1099,6 +1199,7 @@ function step(dt, t) {
 
   if (invuln <= 0 && !dead) {
     for (const s of holly) {
+      if (!s.grow.on) continue;
       const su = s.dir.clone().applyQuaternion(q);
       const hgt = pos.length() - R;
       const ang = Math.acos(Math.min(1, su.dot(u))) * R;
@@ -1114,7 +1215,8 @@ function step(dt, t) {
         if (lives <= 0) {
           dead = true;
           best = Math.max(best, score); bestLap = Math.max(bestLap, lapGifts);
-          try { if (store) { store.best = best; store.bestLap = bestLap; } } catch (e) {}
+          bestWorld = Math.max(bestWorld, world);
+          try { if (store) { store.best = best; store.bestLap = bestLap; store.bestWorld = bestWorld; } } catch (e) {}
         }
         break;
       }
@@ -1125,7 +1227,7 @@ function step(dt, t) {
 
   for (const tr of trees) {
     const sw = Math.sin(t * 1.3 + tr.phase) * tr.tilt;
-    tr.group.quaternion.setFromUnitVectors(YUP, tr.dir).multiply(
+    tr.node.quaternion.setFromUnitVectors(YUP, tr.dir).multiply(
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sw));
   }
 
@@ -1133,6 +1235,12 @@ function step(dt, t) {
     const rate = dt / TRAIL_LIFE;
     for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) tLife[i] = Math.max(0, tLife[i] - rate);
     tGeo.attributes.life.needsUpdate = true;
+  }
+
+  if (noteT > 0) { noteT -= dt; if (noteT <= 0) note = ''; }
+  if (regenFlash > 0) {
+    regenFlash = Math.max(0, regenFlash - dt * 1.6);
+    gate.scale.setScalar(1 + regenFlash * 4);
   }
 
   /* hero transform — right-handed basis (right x up = fwd) */
@@ -1182,9 +1290,7 @@ function surfacePlace(from, fwd, arc, lift) {
 
 const camPos = new THREE.Vector3(), lookTarget = new THREE.Vector3();
 function camLift() {
-  /* clamp so a runaway velocity can never reach the camera through the lift coupling */
   const spd = Math.min(vel.length(), RUN + JUMP);
-  const ahead = Math.min(SPEED_AHEAD * spd, CAM_AHEAD);
   return Math.max(CAM_MIN - R, (CAM_H + SPEED_H * spd) * zoom * (1 + pitch));
 }
 
@@ -1245,7 +1351,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyT') { showTrail = !showTrail; trailMat.uniforms.uShow.value = showTrail ? 1 : 0; }
   if (e.code === 'KeyL') { fade = !fade; if (!fade) for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) tLife[i] = 1; }
   if (e.code === 'KeyX') clearTrail();
-  if (e.code === 'KeyG') gen();
+  if (e.code === 'KeyG') { newWorld(); setNote('planet remade (manual)'); }
   if (e.code === 'KeyN') snowOn = !snowOn;
   if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
   if (e.code === 'KeyB') assist = !assist;
@@ -1280,10 +1386,15 @@ function adapt(dt) {
   else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; }
 }
 
+function gauge(frac, n) {
+  const f = clamp(Math.round(frac * n), 0, n);
+  return '█'.repeat(f) + '░'.repeat(n - f);
+}
+
 /* ---------- loop ---------- */
 let last = 0;
 applyQuality();
-buildGarlands(); gen(); markGate();
+newWorld(SPAWN);
 cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
 cam.up.copy(cam.position).normalize();
 cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
@@ -1313,20 +1424,22 @@ renderer.setAnimationLoop(tms => {
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
-    `score ${score}   lap ${lap}   best score ${best}   best lap ${bestLap}/${GIFTS}\n` +
+    `world ${world}   score ${score}   perfect ${perfect}   streak ${streak}\n` +
+    `best score ${best}   best lap ${bestLap}/${GIFTS}   best world ${bestWorld}\n` +
     `hearts ${'❤'.repeat(Math.max(0, lives)) || '—'}   h ${(pos.length() - R).toFixed(2)} m  v ${v.toFixed(2)} m/s\n` +
     `${air ? `airborne ${airTime.toFixed(2)}s / ${AIR_MAX.toFixed(1)}s max` : 'planted'}   peak jump ${peak.toFixed(2)} m\n` +
-    `LAP: gifts ${lapGifts}/${GIFTS} this lap   ${left} still in field\n` +
-    `LAP: ${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s\n` +
+    `gifts ${gauge(lapGifts / GIFTS, 18)} ${lapGifts}/${GIFTS}   ${left} in field\n` +
+    `${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s · build ${grownCount}/${growables.length}\n` +
     `gate ${res.gateD.toFixed(1)} m ${res.gateD < GATE_HIT ? '(crossing!)' : ''}   sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
     `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
     `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}  q${q} (${mapSize}px, dpr ${renderer.getPixelRatio()})\n` +
-    (lapLog.length ? lapLog.join('   ') + '\n' : '') +
+    (note ? note + '\n' : '') +
+    (lapLog.length ? lapLog.join('\n') : '') +
     (dead ? '\nGAME OVER — press R' : '');
 
   tip.textContent = usingUI()
-    ? 'lap = leave gate, walk 22 m, cross it again · stick lower-left · JUMP puck or tap · drag camera · keys 0 1 2 quality'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · wheel or , . zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G new world · 0/1/2 quality · R restart';
+    ? 'perfect lap (all gifts) + gate crossing remakes the planet · stick lower-left · JUMP puck or tap · drag camera'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
 
   adapt(dt);
   renderer.render(scene, cam);
