@@ -26,6 +26,8 @@
   canvas{display:block;width:100%;height:100%}
   #hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));
     color:#eaf4ff;font-size:14px;line-height:1.6;text-shadow:0 1px 4px #000;white-space:pre;pointer-events:none}
+  #compass{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));
+    pointer-events:none}
   #tip{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
     color:rgba(228,240,255,.5);font-size:12px;pointer-events:none;text-align:center;max-width:92vw}
   #ui{position:fixed;inset:0;display:none;pointer-events:none}
@@ -43,15 +45,16 @@
     display:none;align-items:center;justify-content:center}
   #ui.on #bJump{display:flex}
   #bJump:active{background:rgba(255,210,94,.34)}
-  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(110px + env(safe-area-inset-top))}
-  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(164px + env(safe-area-inset-top))}
-  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top))}
+  #bFull{right:calc(20px + env(safe-area-inset-right));top:calc(152px + env(safe-area-inset-top))}
+  #bTilt{right:calc(20px + env(safe-area-inset-right));top:calc(212px + env(safe-area-inset-top))}
+  #bAssist{right:calc(20px + env(safe-area-inset-right));top:calc(266px + env(safe-area-inset-top))}
   .btn:active{background:rgba(234,244,255,.3)}
-  @media (max-width:720px){ #hud{font-size:11.5px;line-height:1.45} #tip{font-size:10.5px} }
+  @media (max-width:720px){ #hud{font-size:11.5px;line-height:1.45} #tip{font-size:10.5px} #compass{width:96px} }
 </style>
 </head>
 <body>
 <div id="hud"></div>
+<canvas id="compass"></canvas>
 <div id="tip"></div>
 <div id="ui">
   <div id="stickBase"><div id="stickKnob"></div></div>
@@ -77,8 +80,8 @@ const PR = 0.22, HEAD = 0.42, PICKUP = 0.48, BOUNCE = 0.6;
 const TURN = 2.0, SPIN = 0.02, ACCEL = 3.0, TRAIL = 4.0;
 const S = 1.25;
 
-const AIR_MAX = 2 * JUMP / G + 0.6;   // ballistic ceiling: no jump may outlive this
-const MAX_H = R + 8;                  // failsafe: physics can never fling the player this far
+const AIR_MAX = 2 * JUMP / G + 0.6;
+const MAX_H = R + 8;
 
 const SHELL = R * 1.06, CAM_MIN = SHELL + 0.4;
 const CAM_BACK = 3.0, CAM_H = TOUCH_UI ? 4.6 : 4.0, CAM_AHEAD = 3.0;
@@ -87,22 +90,21 @@ const SPEED_H = 0.35, SPEED_AHEAD = 0.45;
 const YARD = Math.PI, KEEP_OUT = 1.4;
 
 const MAXS = 900, SAMPLE = 0.11, TRAIL_LIFE = 30, FOOT_OFF = 0.035, FOOT_LIFT = 0.014;
-const LAPCOL = [[0.95,0.97,1.0],[1.0,0.55,0.55],[0.7,1.0,0.78],[1.0,0.83,0.42],[0.85,0.75,1.0]];
+const LAPCOL = [[0.42,1.0,0.62],[1.0,0.72,0.30],[0.55,0.85,1.0],[1.0,0.55,0.55],[0.85,0.75,1.0]];
 
-/* ---------- the lap rule ----------
-   A lap is a circuit of the gate: get ARM_DIST away, travel at least MIN_RUN
-   metres, then cross it again (within GATE_HIT). */
+/* event colours: a lap starts mint, closes amber, perfection is white-gold, a new world is ice-blue */
+const COL = {
+  snow:[0.95,0.97,1.0], mint:[0.42,1.0,0.62], amber:[1.0,0.70,0.22],
+  gold:[1.0,0.84,0.40], white:[1.0,0.96,0.82], ice:[0.60,0.88,1.0], blood:[1.0,0.48,0.48]
+};
+
 const GATE_HIT = 0.9, ARM_DIST = 6, MIN_RUN = 22;
 
-/* ---------- world regeneration ----------
-   A lap that collects EVERY gift closes the circuit and re-makes the planet:
-   new terrain, new light garlands, a new gift field, new gate at your feet.
-   A partial lap keeps the same planet and restocks what you missed — otherwise
-   one imperfect lap would make a perfect lap permanently unreachable. */
-const REGEN = true;                    // false = one planet forever (previous behaviour)
-const PERFECT_BONUS = 100, STREAK_STEP = 25;
-const REGEN_CLEAR_TRAIL = false;       // true = a new world wipes your tracks
+const REGEN = true, PERFECT_BONUS = 100, STREAK_STEP = 25;
+const REGEN_CLEAR_TRAIL = false;
 const GROW_DELAY = 0.65, GROW_DUR = 0.4;
+
+const GUIDE_N = 64;
 
 const MAXSNOW = 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
@@ -127,7 +129,7 @@ renderer.domElement.focus();
 const scene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(TOUCH_UI ? 60 : 56, window.innerWidth / window.innerHeight, 0.05, 500);
 
-/* ---------- sun rig: shadow frustum parks over the player, not the origin ---------- */
+/* ---------- sun rig ---------- */
 const SUN_DIST = 26, SHADOW_EXT = 9;
 const sunDir = new THREE.Vector3(1, 0.6, 0.35).normalize();
 
@@ -143,7 +145,7 @@ scene.add(sun);
 scene.add(sun.target);
 scene.add(new THREE.HemisphereLight(0x8fb6dd, 0x25405a, 0.6));
 
-/* ---------- quality ladder: decided by cost, not by finger-ness ---------- */
+/* ---------- quality ladder ---------- */
 const PRESETS = [
   { dpr: 1.0, sub: 3, shadow: 512,  type: THREE.BasicShadowMap,   snow: 160, shadows: true  },
   { dpr: 1.5, sub: 4, shadow: 768,  type: THREE.PCFShadowMap,     snow: 300, shadows: true  },
@@ -156,7 +158,7 @@ let snowBudget = PRESETS[q].snow;
 const starGrp = new THREE.Group();
 const starMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.95,
   blending: THREE.AdditiveBlending, depthWrite: false });
-for (const s of [[0.28, 2.4, 0.28], [2.4, 0.28, 0.28], [0.28, 0.028, 2.4]]) {
+for (const s of [[0.28, 2.4, 0.28], [2.4, 0.28, 0.28], [0.28, 0.28, 2.4]]) {
   const m = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), starMat);
   m.scale.set(s[0], s[1], s[2]); starGrp.add(m);
 }
@@ -239,7 +241,7 @@ function applyQuality() {
   onResize();
 }
 
-/* ---------- surface: features + garlands, both rebuildable per world ---------- */
+/* ---------- surface ---------- */
 const surface = new THREE.Group(); scene.add(surface);
 const features = new THREE.Group(); surface.add(features);
 const garlandHolder = new THREE.Group(); surface.add(garlandHolder);
@@ -265,12 +267,19 @@ const giftMats = [0xc8312f, 0x2f7d4f, 0x2f5f9c, 0xb9479b, 0xcfa43a].map(
 
 let trees = [], fences = [], holly = [], gifts = [], blockers = [], growables = [];
 
-/* player position expressed in surface-local space: the reference for all keep-outs */
+/* Object3D.children has no .pop() — copy, then remove. Never dispose shared materials. */
+function clearGroup(holder) {
+  const gone = holder.children.slice();
+  for (const c of gone) {
+    holder.remove(c);
+    c.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  }
+}
+
 function localDir() {
   return pos.clone().applyQuaternion(surface.quaternion.clone().invert()).normalize();
 }
 
-/* minSep metres and (optionally) spread radians away from ref */
 function randDir(minSep, ref, spread) {
   const home = ref || SPAWN;
   const tooClose = Math.cos(minSep / R);
@@ -284,9 +293,16 @@ function randDir(minSep, ref, spread) {
   }
   return new THREE.Vector3().randomDirection();
 }
+/* slerp with an antipode guard — needed when the gate sits exactly opposite you */
 function slerpDir(a, b, t) {
-  const d = Math.min(1, a.dot(b)), ang = Math.acos(d);
+  const d = clamp(a.dot(b), -1, 1), ang = Math.acos(d);
   if (ang < 1e-6) return a.clone();
+  if (ang > Math.PI - 1e-4) {
+    let ref = new THREE.Vector3(1, 0, 0);
+    if (Math.abs(a.dot(ref)) > 0.7) ref.set(0, 1, 0);
+    const perp = ref.sub(a.clone().multiplyScalar(a.dot(ref))).normalize();
+    return a.clone().applyAxisAngle(a.clone().cross(perp).normalize(), ang * t).normalize();
+  }
   const s = Math.sin(ang);
   return a.clone().multiplyScalar(Math.sin((1 - t) * ang) / s)
     .add(b.clone().multiplyScalar(Math.sin(t * ang) / s)).normalize();
@@ -308,12 +324,6 @@ function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function mkGrow(d, home) {
   const ang = Math.acos(clamp(d.dot(home), -1, 1));
   return { delay: 0.05 + (ang / Math.PI) * GROW_DELAY, dur: GROW_DUR, t: 0, on: false, done: false };
-}
-function clearGroup(holder) {
-  while (holder.children.length) {
-    const c = holder.pop();
-    c.traverse(o => { if (o.geometry) o.geometry.dispose(); });
-  }
 }
 
 function gen(ref) {
@@ -355,7 +365,6 @@ function gen(ref) {
     features.add(g);
     const node = { dir, h, r: 0.14 * S, node: g, phase: Math.random() * 6.28,
       tilt: 0.035 + Math.random() * 0.035, grow: mkGrow(dir, home) };
-    node.node = g;
     trees.push(node); blockers.push(node); growables.push(node);
   }
 
@@ -455,13 +464,10 @@ function gen(ref) {
 }
 
 let garlands = [];
-function clearGarlands() {
-  clearGroup(garlandHolder);
-  garlands = [];
-}
 function buildGarlands() {
   const LIGHTCOL = [[1.0,0.30,0.32],[0.35,1.0,0.55],[1.0,0.82,0.36],[0.45,0.72,1.0]];
-  clearGarlands();
+  clearGroup(garlandHolder);
+  garlands = [];
   for (let i = 0; i < RINGS; i++) {
     const n = new THREE.Vector3().randomDirection().normalize();
     let a = new THREE.Vector3(1, 0, 0);
@@ -522,7 +528,6 @@ function stepGarlands(t) {
   }
 }
 
-/* the new world grows in, radiating outward from where you stand */
 function stepGrow(dt) {
   let grown = 0;
   for (const o of growables) {
@@ -616,11 +621,6 @@ const trail = new THREE.Points(tGeo, trailMat);
 trail.frustumCulled = false;
 surface.add(trail);
 
-const gate = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.16, 24),
-  new THREE.MeshBasicMaterial({ color: 0xfff3c8, side: THREE.DoubleSide }));
-gate.frustumCulled = false;
-surface.add(gate);
-
 let trailIdx = 0, sinceSample = 0, footSide = 0, fade = true, showTrail = true;
 
 function pushFoot(strength) {
@@ -648,19 +648,188 @@ function clearTrail() {
   tLife.fill(0); tGeo.attributes.life.needsUpdate = true;
   trailIdx = 0; footSide = 0; sinceSample = 0;
 }
-/* the gate is marked once per world, at the point you are standing on */
+
+/* ---------- goal: ring + a goal frame you run between, colour-coded by lap state ---------- */
+const gateRingMat = new THREE.MeshBasicMaterial({ color: 0x8bffb0, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
+const gate = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.17, 24), gateRingMat);
+gate.frustumCulled = false;
+surface.add(gate);
+
+const beacon = new THREE.Group(); surface.add(beacon);
+const orbMat = new THREE.MeshBasicMaterial({ color: 0x8bffb0 });
+const orbHaloMat = new THREE.MeshBasicMaterial({ color: 0x8bffb0, transparent: true, opacity: 0.35,
+  blending: THREE.AdditiveBlending, depthWrite: false });
+let orb, orbHalo;
+function buildBeacon() {
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * S, 0.036 * S, 1.05 * S, 8), s < 0 ? candyRed : candyWhite);
+    post.position.set(s * 0.46 * S, 0.53 * S, 0); post.rotation.z = -s * 0.10; post.castShadow = true;
+    beacon.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.05 * S, 10, 10), snowMat);
+    cap.position.set(s * 0.46 * S, 1.08 * S, 0); cap.castShadow = true; beacon.add(cap);
+  }
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.98 * S, 0.055 * S, 0.055 * S), candyRed);
+  bar.position.y = 0.95 * S; bar.castShadow = true; beacon.add(bar);
+  const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.16 * S, 0.018 * S, 6, 20), ribbonMat);
+  ribbon.position.y = 0.80 * S; ribbon.rotation.x = Math.PI / 2; beacon.add(ribbon);
+  orb = new THREE.Mesh(new THREE.SphereGeometry(0.085 * S, 12, 12), orbMat);
+  orb.position.y = 1.20 * S; beacon.add(orb);
+  orbHalo = new THREE.Mesh(new THREE.SphereGeometry(0.20 * S, 12, 12), orbHaloMat);
+  orbHalo.position.y = 1.20 * S; orbHalo.frustumCulled = false; beacon.add(orbHalo);
+}
+buildBeacon();
+
 function markGate() {
-  const lp = pos.clone().applyQuaternion(surface.quaternion.clone().invert()).setLength(R + FOOT_LIFT);
-  gate.position.copy(lp);
-  gate.quaternion.setFromUnitVectors(ZUP, lp.clone().normalize());
+  const qi = surface.quaternion.clone().invert();
+  const home = pos.clone().applyQuaternion(qi).setLength(R + FOOT_LIFT);
+  const up = home.clone().normalize();
+  const fwd = heading.clone().applyQuaternion(qi).projectOnPlane(up);
+  if (fwd.lengthSq() < 1e-8) fwd.set(1, 0, 0).projectOnPlane(up);
+  fwd.normalize();
+  const lat = up.clone().cross(fwd).normalize();
+  gate.position.copy(home);
+  gate.quaternion.setFromUnitVectors(ZUP, up);
   gate.scale.setScalar(1);
+  beacon.position.copy(home.clone().setLength(R));
+  beacon.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(lat, up, fwd));
 }
 
-/* one whole planet: terrain, garlands, gate */
+/* mint while you still have to go out, gold once the circuit is armed to close */
+function setGateLook(t, armedNow) {
+  const c = armedNow ? COL.gold : COL.mint;
+  const pulse = armedNow ? 0.75 + 0.25 * Math.sin(t * 5.5) : 0.55 + 0.20 * Math.sin(t * 2.2);
+  gateRingMat.color.setRGB(c[0], c[1], c[2]);
+  orbMat.color.setRGB(c[0] * pulse, c[1] * pulse, c[2] * pulse);
+  orbHaloMat.color.setRGB(c[0], c[1], c[2]);
+  orbHaloMat.opacity = 0.20 + 0.45 * pulse;
+  if (regenFlash > 0) gate.scale.setScalar(1 + regenFlash * 4);
+  else gate.scale.setScalar(1);
+}
+
 function newWorld(ref) {
   gen(ref);
   buildGarlands();
   markGate();
+}
+
+/* ---------- geodesic guide ribbon: feet → gate, occluded honestly by the horizon ---------- */
+const guideGeo = new THREE.BufferGeometry();
+const guidePos = new Float32Array(GUIDE_N * 3), guideCol = new Float32Array(GUIDE_N * 3);
+guideGeo.setAttribute('position', new THREE.BufferAttribute(guidePos, 3));
+guideGeo.setAttribute('color', new THREE.BufferAttribute(guideCol, 3));
+const guideMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 });
+const guide = new THREE.Line(guideGeo, guideMat);
+guide.frustumCulled = false;
+surface.add(guide);
+let showGuide = true;
+
+function stepGuide() {
+  if (!showGuide) { guide.visible = false; return; }
+  guide.visible = true;
+  const u = localDir();
+  const gdir = gate.position.clone().normalize();
+  const dist = Math.acos(clamp(u.dot(gdir), -1, 1)) * R;
+  if (dist < 0.2) { guideGeo.setDrawRange(0, 0); return; }
+  for (let i = 0; i < GUIDE_N; i++) {
+    const t = i / (GUIDE_N - 1);
+    const p = slerpDir(u, gdir, t).multiplyScalar(R + 0.03);
+    guidePos[i * 3] = p.x; guidePos[i * 3 + 1] = p.y; guidePos[i * 3 + 2] = p.z;
+    const a = armed ? COL.gold : COL.mint;
+    const b = armed ? COL.mint : COL.gold;
+    const mix = armed ? t : 1 - t;                      // gold nearest the goal, mint nearest you
+    const fadeK = 1 - clamp(Math.abs(dist * t - 3) / 22, 0, 0.80);
+    const r = (a[0] * mix + b[0] * (1 - mix)) * fadeK;
+    const g = (a[1] * mix + b[1] * (1 - mix)) * fadeK;
+    const bl = (a[2] * mix + b[2] * (1 - mix)) * fadeK;
+    guideCol[i * 3] = r; guideCol[i * 3 + 1] = g; guideCol[i * 3 + 2] = bl;
+  }
+  guideGeo.attributes.position.needsUpdate = true;
+  guideGeo.attributes.color.needsUpdate = true;
+  guideGeo.setDrawRange(0, GUIDE_N);
+}
+
+/* ---------- compass maths: bearings in the planet-fixed map frame ---------- */
+/* map north = local +Y pole direction projected onto the tangent plane; 0° N, 90° E, clockwise */
+function bearingOf(dirL, uL) {
+  const n = YUP.clone().projectOnPlane(uL);
+  if (n.lengthSq() < 0.04) return null;                 // near a pole: caller holds the last value
+  n.normalize();
+  const e = uL.clone().cross(n).normalize();
+  return (Math.atan2(dirL.dot(e), dirL.dot(n)) * 180 / Math.PI + 360) % 360;
+}
+
+/* ---------- compass dial: heading-up, gate plotted as a wedge ---------- */
+const compassCv = document.getElementById('compass');
+const cctx = compassCv.getContext('2d');
+let showCompass = true;
+
+function drawCompass(headB, gateB, gateD) {
+  if (!showCompass) { compassCv.style.display = 'none'; return; }
+  compassCv.style.display = 'block';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const SZ = window.innerWidth < 720 ? 96 : 128;
+  if (compassCv.width !== Math.round(SZ * dpr)) {
+    compassCv.width = compassCv.height = Math.round(SZ * dpr);
+    compassCv.style.width = compassCv.style.height = SZ + 'px';
+  }
+  const g = cctx;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, SZ, SZ);
+  const cx = SZ / 2, cy = SZ / 2, r = SZ / 2 - 15;
+
+  g.fillStyle = 'rgba(10,16,26,0.76)';
+  g.beginPath(); g.arc(cx, cy, r + 9, 0, 6.2832); g.fill();
+  g.strokeStyle = 'rgba(234,244,255,0.32)'; g.lineWidth = 1; g.stroke();
+
+  const A = b => -Math.PI / 2 + (b - headB) * Math.PI / 180;   // relative bearing, clockwise from 12 o'clock
+
+  for (let b = 0; b < 360; b += 15) {
+    const a = A(b), major = b % 45 === 0;
+    g.strokeStyle = major ? 'rgba(234,244,255,0.55)' : 'rgba(234,244,255,0.20)';
+    g.lineWidth = major ? 1.4 : 1;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * (r - (major ? 7 : 3)), cy + Math.sin(a) * (r - (major ? 7 : 3)));
+    g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    g.stroke();
+  }
+
+  const CARD = [[0, 'N', '#ff8b8b'], [90, 'E', 'rgba(234,244,255,.72)'],
+                [180, 'S', 'rgba(234,244,255,.72)'], [270, 'W', 'rgba(234,244,255,.72)']];
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 11px ui-monospace,monospace';
+  for (const [b, ch, col] of CARD) {
+    const a = A(b);
+    g.fillStyle = col;
+    g.fillText(ch, cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+  }
+
+  const rel = ((gateB - headB + 540) % 360) - 180;
+  const a = A(gateB);
+  const hot = Math.abs(rel) < 35 ? COL.gold : (Math.abs(rel) > 120 ? COL.blood : COL.amber);
+  g.strokeStyle = `rgb(${hot[0] * 255 | 0},${hot[1] * 255 | 0},${hot[2] * 255 | 0})`;
+  g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * (r - 22), cy + Math.sin(a) * (r - 22)); g.stroke();
+  g.beginPath();
+  g.moveTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+  g.lineTo(cx + Math.cos(a + 0.24) * (r - 13), cy + Math.sin(a + 0.24) * (r - 13));
+  g.lineTo(cx + Math.cos(a - 0.24) * (r - 13), cy + Math.sin(a - 0.24) * (r - 13));
+  g.closePath(); g.fill();
+
+  g.fillStyle = '#ff5a5a';
+  g.beginPath();
+  g.moveTo(cx, cy - r + 3); g.lineTo(cx + 6.5, cy - r + 14); g.lineTo(cx - 6.5, cy - r + 14);
+  g.closePath(); g.fill();
+
+  g.fillStyle = '#eaf4ff'; g.font = '11px ui-monospace,monospace';
+  g.fillText(gateD.toFixed(1) + ' m', cx, cy - 5);
+  g.font = '9px ui-monospace,monospace';
+  g.fillStyle = Math.abs(rel) < 35 ? '#ffd25e' : (Math.abs(rel) > 120 ? '#ff9b9b' : 'rgba(234,244,255,.8)');
+  const word = Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'TURN BACK' :
+    (rel > 0 ? 'bear right' : 'bear left'));
+  g.fillText(word, cx, cy + 7);
+
+  g.fillStyle = 'rgba(234,244,255,.62)'; g.font = '9px ui-monospace,monospace';
+  g.fillText('HDG ' + String(Math.round(headB)).padStart(3, '0'), cx, SZ - 5);
 }
 
 /* ---------- hero with Santa hat ---------- */
@@ -713,7 +882,7 @@ const tick = new THREE.Line(tickGeo, new THREE.LineBasicMaterial({ color: 0xfff3
 tick.frustumCulled = false;
 scene.add(tick);
 
-const PM = 260;
+const PM = 320;
 const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PM * 3), 3));
 pGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(PM * 3), 3));
@@ -732,6 +901,7 @@ let air = false, airTime = 0, gs = RUN, score = 0, lives = 3, lap = 0, walked = 
 let invuln = 0, hitCool = 0, dead = false, phase = 0;
 let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
 let world = 1, perfect = 0, streak = 0, regenFlash = 0, note = '', noteT = 0, grownCount = 0;
+let headB = 0, gateB = 0, lat = 90, lon = 0, gateLat = 90, gateLon = 0, bearingOK = true;
 let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
@@ -857,6 +1027,8 @@ function reset() {
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
   cam.up.copy(cam.position).normalize();
   cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
+  stream(18, COL.mint, heading, 2.2);
+  setNote('lap 1 started — follow the mint ribbon out, close it in gold');
 }
 
 /* ---------- sound ---------- */
@@ -899,7 +1071,6 @@ function bell(f, dur, v) {
 function jingle(notes, gap, v) { notes.forEach((f, i) => tone(f, 0.16, 'triangle', v || 0.05, i * gap)); }
 const UP = [1046.5, 1318.5, 1568.0];
 
-/* Jingle Bells (public domain) — [freq, beats]; 0 = rest */
 const N = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, C5: 523.25, D5: 587.33, E5: 659.25 };
 const MELODY = [
   [N.E4,1],[N.E4,1],[N.E4,2], [N.E4,1],[N.E4,1],[N.E4,2],
@@ -946,13 +1117,28 @@ function puff(n, col, speed, at) {
       life: 0.4 + Math.random() * 0.4, c: col
     });
 }
+/* a directed stream — used for lap start (mint, out along your heading) */
+function stream(n, col, dirv, speed) {
+  const u = pos.clone().normalize();
+  for (let i = 0; i < n && pool.length < PM; i++) {
+    const t = i / n;
+    const d = dirv.clone().multiplyScalar(1 - 0.55 * t)
+      .addScaledVector(u, 0.18 * Math.random())
+      .addScaledVector(new THREE.Vector3().randomDirection(), 0.12)
+      .normalize().multiplyScalar(speed * (0.55 + 0.65 * Math.random()));
+    pool.push({
+      p: pos.clone().addScaledVector(dirv, t * 0.9).addScaledVector(u, 0.12),
+      v: d, life: 0.55 + Math.random() * 0.6, c: col
+    });
+  }
+}
 
 function jump() {
   if (dead || air) return;
   const u = pos.clone().normalize();
   air = true; airTime = 0;
   vel.copy(heading).projectOnPlane(u).normalize().multiplyScalar(gs).addScaledVector(u, JUMP);
-  puff(10, [0.95, 0.97, 1.0], 1.6); tone(520, 0.14, 'square');
+  puff(10, COL.snow, 1.6); tone(520, 0.14, 'square');
 }
 
 function turn(dt, mag, u) {
@@ -1026,17 +1212,16 @@ function collect(q) {
   const feet = pos, seg = u.clone().multiplyScalar(HEAD);
   let nearest = 1e9;
   for (const o of gifts) {
-    if (o.got) continue;
+    if (o.got || !o.grow.done) continue;
     const wp = o.dir.clone().applyQuaternion(q).multiplyScalar(R + o.cur);
     const rel = wp.clone().sub(feet);
     const t = Math.max(0, Math.min(1, rel.dot(seg) / seg.lengthSq()));
     const d = wp.distanceTo(feet.clone().addScaledVector(seg, t));
-    if (!o.grow.done) continue;                 // not collectable until it has fully grown in
     nearest = Math.min(nearest, d);
     if (d < PICKUP) {
       o.got = true; o.node.visible = false; score += 10; lapGifts++;
       bell(UP[0], 0.5, 0.06); jingle(UP.slice(1), 0.07, 0.045);
-      pool.push({ p: wp, v: wp.clone().normalize().multiplyScalar(1.5), life: 0.6, c: [1.0, 0.83, 0.4] });
+      pool.push({ p: wp, v: wp.clone().normalize().multiplyScalar(1.5), life: 0.6, c: COL.gold });
     }
   }
   return nearest;
@@ -1128,7 +1313,7 @@ function step(dt, t) {
       gs = Math.min(RUN, vt.length());
       vel.set(0, 0, 0); air = false; airTime = 0;
       pushFoot(1);
-      puff(9, [0.96, 0.98, 1.0], 1.4); tone(190, 0.09, 'triangle', 0.035);
+      puff(9, COL.snow, 1.4); tone(190, 0.09, 'triangle', 0.035);
     } else if (h > MAX_H) {
       pos.setLength(MAX_H);
     }
@@ -1136,33 +1321,40 @@ function step(dt, t) {
 
   grownCount = stepGrow(dt);
 
-  /* ---- the lap rule, and what a lap is worth ---- */
   const moved = air ? vel.clone().projectOnPlane(u).length() * dt : gs * dt;
   sinceGate += moved;
   lapTime += dt;
 
   const gateD = gateDistance(q);
-  if (!armed && gateD > ARM_DIST) armed = true;
+  if (!armed && gateD > ARM_DIST) {
+    armed = true;
+    stream(14, COL.amber, heading, 1.8);
+    bell(880, 0.4, 0.04);
+    setNote('circuit armed — the gate now wants you back');
+  }
 
   if (armed && gateD < GATE_HIT && sinceGate >= MIN_RUN) {
     const full = lapGifts >= GIFTS;
     bestLap = Math.max(bestLap, lapGifts);
+    const gateWorld = gate.position.clone().applyQuaternion(q);
+
+    /* lap END is gold; a perfect lap adds white-gold plus an ice-blue shockwave */
+    puff(30, COL.amber, 2.2, gateWorld);
+    bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
 
     if (full) {
       streak++;
       const bonus = PERFECT_BONUS + STREAK_STEP * (streak - 1);
-      score += bonus;
-      perfect++;
+      score += bonus; perfect++;
       lapLog.unshift(`★ PERFECT ${lapGifts}/${GIFTS}  +${bonus}  streak ${streak}  ${lapTime.toFixed(0)} s`);
-      bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
+      puff(40, COL.white, 2.8, gateWorld);
 
       if (REGEN) {
         world++;
         bestWorld = Math.max(bestWorld, world);
         try { if (store) store.bestWorld = bestWorld; } catch (e) {}
-        const burstAt = gate.position.clone().applyQuaternion(q);
-        puff(60, [1.0, 0.85, 0.42], 3.2, burstAt);
-        newWorld(localDir());                 // new terrain, new garlands, new gate at your feet
+        puff(70, COL.ice, 3.4, gateWorld);
+        newWorld(localDir());
         if (REGEN_CLEAR_TRAIL) clearTrail();
         regenFlash = 1;
         setNote(`✨ WORLD ${world} — every gift delivered, planet remade`);
@@ -1174,14 +1366,16 @@ function step(dt, t) {
     } else {
       streak = 0;
       lapLog.unshift(`lap ${lap + 1}: ${lapGifts}/${GIFTS} · ${sinceGate.toFixed(0)} m · ${lapTime.toFixed(0)} s · restocked`);
-      bell(1046.5, 0.7, 0.05); jingle([1318.5, 1568.0, 2093.0], 0.09, 0.04);
       setNote(`lap closed ${lapGifts}/${GIFTS} — same planet, ${GIFTS - lapGifts} restocked`);
-      gifts.forEach(o => { o.got = false; o.node.visible = true; });   // anti-soft-lock
+      gifts.forEach(o => { o.got = false; o.node.visible = true; });
     }
 
     if (lapLog.length > 3) lapLog.pop();
     lap++;
     armed = false; sinceGate = 0; lapTime = 0; lapGifts = 0;
+    /* a new lap STARTS here, in mint, streaming out along your heading */
+    stream(22, COL.mint, heading, 2.4);
+    bell(660, 0.35, 0.04);
   }
 
   for (const o of gifts) {
@@ -1205,7 +1399,7 @@ function step(dt, t) {
       const ang = Math.acos(Math.min(1, su.dot(u))) * R;
       if (hgt < s.h + PR * 0.6 && ang < s.r + PR * 0.4) {
         lives--; invuln = 1.2; hitCool = 0.3;
-        tone(120, 0.35, 'sawtooth', 0.06); puff(16, [1.0, 0.5, 0.5], 2.5);
+        tone(120, 0.35, 'sawtooth', 0.06); puff(16, COL.blood, 2.5);
         pos.copy(su).multiplyScalar(R + s.h + PR);
         const tang = heading.clone().projectOnPlane(su);
         if (tang.lengthSq() < 1e-8) tang.set(1, 0, 0).projectOnPlane(su);
@@ -1238,12 +1432,8 @@ function step(dt, t) {
   }
 
   if (noteT > 0) { noteT -= dt; if (noteT <= 0) note = ''; }
-  if (regenFlash > 0) {
-    regenFlash = Math.max(0, regenFlash - dt * 1.6);
-    gate.scale.setScalar(1 + regenFlash * 4);
-  }
+  if (regenFlash > 0) regenFlash = Math.max(0, regenFlash - dt * 1.6);
 
-  /* hero transform — right-handed basis (right x up = fwd) */
   const up = pos.clone().normalize();
   const right = up.clone().cross(heading);
   hero.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, heading));
@@ -1278,7 +1468,7 @@ function step(dt, t) {
   return { nearest, gap: th.gap, kind: th.kind, gateD };
 }
 
-/* ---------- camera: placed on the surface, aimed along the surface ---------- */
+/* ---------- camera ---------- */
 function surfacePlace(from, fwd, arc, lift) {
   const u = from.clone().normalize();
   const f = fwd.clone().projectOnPlane(u);
@@ -1356,6 +1546,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
   if (e.code === 'KeyB') assist = !assist;
   if (e.code === 'KeyU') ui.classList.toggle('on');
+  if (e.code === 'KeyP') { showGuide = !showGuide; }
+  if (e.code === 'KeyI') { showCompass = !showCompass; }
   if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
   if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; }
   if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; }
@@ -1390,6 +1582,7 @@ function gauge(frac, n) {
   const f = clamp(Math.round(frac * n), 0, n);
   return '█'.repeat(f) + '░'.repeat(n - f);
 }
+function dms(v) { return v.toFixed(1) + '°'; }
 
 /* ---------- loop ---------- */
 let last = 0;
@@ -1408,9 +1601,28 @@ renderer.setAnimationLoop(tms => {
   updateSunRig();
   stepSnow(dt, t, pos.clone().normalize());
   stepGarlands(t);
+  setGateLook(t, armed);
+  stepGuide();
   tickMusic();
   starGrp.rotation.z = t * 0.05;
   starGrp.scale.setScalar(1 + 0.08 * Math.sin(t * 1.7));
+
+  /* compass readings, in the planet-fixed map frame */
+  const qinv = surface.quaternion.clone().invert();
+  const uL = pos.clone().applyQuaternion(qinv).normalize();
+  const hL = heading.clone().applyQuaternion(qinv);
+  const hb = bearingOf(hL, uL);
+  const gb = bearingOf(gate.position.clone().normalize(), uL);
+  bearingOK = hb !== null && gb !== null;
+  if (hb !== null) headB = hb;
+  if (gb !== null) gateB = gb;
+  lat = Math.asin(clamp(uL.y, -1, 1)) * 180 / Math.PI;
+  lon = (Math.atan2(uL.x, uL.z) * 180 / Math.PI + 360) % 360;
+  const gd = gate.position.clone().normalize();
+  gateLat = Math.asin(clamp(gd.y, -1, 1)) * 180 / Math.PI;
+  gateLon = (Math.atan2(gd.x, gd.z) * 180 / Math.PI + 360) % 360;
+  const rel = ((gateB - headB + 540) % 360) - 180;
+  drawCompass(headB, gateB, res.gateD);
 
   let live = 0, left = 0;
   for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) live++;
@@ -1421,6 +1633,8 @@ renderer.setAnimationLoop(tms => {
   const steer = stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit';
   const mapSize = sun.shadow.mapSize.width;
   const peak = (JUMP * JUMP) / (2 * G);
+  const gateWord = Math.abs(rel) < 35 ? 'AHEAD' : (Math.abs(rel) > 120 ? 'behind you' :
+    (rel > 0 ? rel.toFixed(0) + '° right' : (-rel).toFixed(0) + '° left'));
 
   hud.textContent =
     `🎄 POCKET PLANET · CHRISTMAS EDITION\n` +
@@ -1430,7 +1644,10 @@ renderer.setAnimationLoop(tms => {
     `${air ? `airborne ${airTime.toFixed(2)}s / ${AIR_MAX.toFixed(1)}s max` : 'planted'}   peak jump ${peak.toFixed(2)} m\n` +
     `gifts ${gauge(lapGifts / GIFTS, 18)} ${lapGifts}/${GIFTS}   ${left} in field\n` +
     `${armed ? 'armed' : 'leave the gate to arm'} · run ${sinceGate.toFixed(1)}/${MIN_RUN} m · ${lapTime.toFixed(0)} s · build ${grownCount}/${growables.length}\n` +
-    `gate ${res.gateD.toFixed(1)} m ${res.gateD < GATE_HIT ? '(crossing!)' : ''}   sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
+    `gate ${res.gateD.toFixed(1)} m ${gateWord}${armed && res.gateD < GATE_HIT ? ' (CROSS IT)' : ''}\n` +
+    `compass  head ${bearingOK ? String(Math.round(headB)).padStart(3, '0') + '°' : '--'} · gate ${bearingOK ? String(Math.round(gateB)).padStart(3, '0') + '°' : '--'}   guide ${showGuide ? 'on' : 'off'}\n` +
+    `map      you lat ${dms(lat)} lon ${dms(lon)}   gate lat ${dms(gateLat)} lon ${dms(gateLon)}\n` +
+    `sight ${sight.toFixed(1)} m ≈ ${(sight / v).toFixed(1)} s   ahead: ${ahead}${assistNote}\n` +
     `prints ${live}/${MAXS} ${fade ? 'fading' : 'persisted'}  ❄ ${snowOn ? snowBudget : 'off'}  🎵 ${musicOn ? 'on' : 'off'}\n` +
     `steer ${steer}  BRAKE ${assist ? 'on' : 'off'}  zoom ${zoom.toFixed(2)}  ui ${usingUI() ? 'on' : 'off'}  q${q} (${mapSize}px, dpr ${renderer.getPixelRatio()})\n` +
     (note ? note + '\n' : '') +
@@ -1438,8 +1655,8 @@ renderer.setAnimationLoop(tms => {
     (dead ? '\nGAME OVER — press R' : '');
 
   tip.textContent = usingUI()
-    ? 'perfect lap (all gifts) + gate crossing remakes the planet · stick lower-left · JUMP puck or tap · drag camera'
-    : 'A/D turn · SPACE jump · Shift walk · S stop · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
+    ? 'gold wedge on the dial = turn needed to face the gate · mint ribbon points out, gold ribbon points home · perfect lap remakes the planet'
+    : 'A/D turn · SPACE jump · Shift walk · S stop · P guide line · I compass · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart';
 
   adapt(dt);
   renderer.render(scene, cam);
