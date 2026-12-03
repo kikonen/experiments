@@ -25,77 +25,113 @@
   *{touch-action:none}
   canvas{display:block;width:100%;height:100%}
 
-  #hud{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));
-    color:#eaf4ff;font-size:12.5px;line-height:1.55;white-space:pre;pointer-events:none;
+  /* LEFT COLUMN — readouts only, never over the player */
+  #left{position:fixed;top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));
+    display:flex;flex-direction:column;gap:5px;max-width:min(420px,50vw);pointer-events:none}
+  #hud{color:#eaf4ff;font-size:12.5px;line-height:1.55;white-space:pre;
     background:rgba(6,10,18,.60);border:1px solid rgba(234,244,255,.14);border-radius:10px;
-    padding:8px 10px;max-width:min(430px,58vw);text-shadow:0 1px 3px #000}
+    padding:8px 10px;text-shadow:0 1px 3px #000}
   #hud.off{display:none}
-  #tip{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
-    color:rgba(228,240,255,.55);font-size:11px;pointer-events:none;text-align:center;max-width:70vw;
-    background:rgba(6,10,18,.50);border-radius:8px;padding:3px 8px}
+  #tip{color:rgba(228,240,255,.58);font-size:11px;background:rgba(6,10,18,.50);
+    border-radius:8px;padding:3px 8px}
   #tip.off{display:none}
-  #compass{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
-    pointer-events:auto}
 
+  /* UI LAYER — everything anchored to an edge, nothing bottom-centre */
   #ui{position:fixed;inset:0;display:none;pointer-events:none}
   #ui.on{display:block}
+
+  /* RIGHT RAIL — dial + system chips */
+  #rail{position:absolute;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));
+    display:none;flex-direction:column;align-items:flex-end;gap:6px;max-width:46vw}
+  #ui.on #rail{display:flex}
+  #compass{pointer-events:auto;width:132px;height:132px}
+  .rrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+  #rg2{display:none}
+  #rg2.on{display:flex}
+
+  .btn{pointer-events:auto;font:11px ui-monospace,monospace;color:#eaf4ff;display:none;
+    background:rgba(6,10,18,.62);border:1px solid rgba(234,244,255,.30);border-radius:11px;
+    padding:10px 9px;min-width:46px;text-align:center}
+  #ui.on .btn{display:block}
+  .btn:active{background:rgba(234,244,255,.26)}
+  .btn.cool{opacity:.45}
+  .btn.on{border-color:rgba(255,210,94,.65);background:rgba(255,210,94,.20)}
+  .btn.bad{border-color:rgba(255,120,120,.7);background:rgba(255,120,120,.18)}
+
+  /* THUMB ARC — bottom-right only */
+  #arc{position:absolute;right:calc(10px + env(safe-area-inset-right));
+    bottom:calc(10px + env(safe-area-inset-bottom));display:none;align-items:flex-end;gap:9px}
+  #ui.on #arc{display:flex}
+  #arcCol{display:flex;flex-direction:column;gap:8px;align-items:center}
+  #bJump{width:112px;height:112px;border-radius:50%;font-size:15px;padding:0;
+    display:none;align-items:center;justify-content:center;
+    background:rgba(255,210,94,.24);border-color:rgba(255,210,94,.55)}
+  #ui.on #bJump{display:flex}
+  #bJump:active{background:rgba(255,210,94,.44)}
+
+  /* STEERING — bottom-left only; the pad is a hint, it never eats a touch */
+  #steerPad{position:absolute;left:calc(10px + env(safe-area-inset-left));
+    bottom:calc(10px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;
+    border:1px dashed rgba(234,244,255,.20);display:none;align-items:center;justify-content:center;
+    color:rgba(234,244,255,.42);font-size:10.5px;text-align:center;line-height:1.4}
+  #steerPad.show{display:flex}
   #stickBase{position:absolute;left:0;top:0;width:118px;height:118px;border-radius:50%;display:none;
     background:rgba(234,244,255,.10);border:1px solid rgba(234,244,255,.28)}
   #stickKnob{position:absolute;left:29px;top:29px;width:60px;height:60px;border-radius:50%;
     background:rgba(234,244,255,.30);border:1px solid rgba(234,244,255,.5)}
 
-  #rowA,#rowB{position:absolute;left:50%;transform:translateX(-50%);display:none;gap:7px;justify-content:center}
-  #ui.on #rowA{display:flex}
-  #ui.on #rowB.on{display:flex}
-  #rowA{bottom:calc(142px + env(safe-area-inset-bottom))}
-  #rowB{bottom:calc(192px + env(safe-area-inset-bottom))}
-  .btn{pointer-events:auto;font:11px ui-monospace,monospace;color:#eaf4ff;display:none;
-    background:rgba(6,10,18,.62);border:1px solid rgba(234,244,255,.30);border-radius:11px;
-    padding:11px 11px;min-width:52px;text-align:center}
-  #ui.on .btn{display:block}
-  .btn:active{background:rgba(234,244,255,.26)}
-  .btn.cool{opacity:.45}
-  #bJump{position:absolute;pointer-events:auto;right:calc(18px + env(safe-area-inset-right));
-    bottom:calc(24px + env(safe-area-inset-bottom));width:104px;height:104px;border-radius:50%;
-    font-size:15px;padding:0;display:none;align-items:center;justify-content:center;
-    background:rgba(255,210,94,.24);border-color:rgba(255,210,94,.55)}
-  #ui.on #bJump{display:flex}
-  #bJump:active{background:rgba(255,210,94,.44)}
-
-  #retry{position:fixed;left:50%;top:56%;transform:translate(-50%,-50%);display:none;pointer-events:auto;
+  #retry{position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);display:none;pointer-events:auto;
     font:15px ui-monospace,monospace;color:#0a0e18;background:#ffd25e;border:0;border-radius:14px;
     padding:15px 22px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
   #retry.on{display:block}
   #retry:active{background:#fff0b4}
 
   @media (max-width:720px){
-    #hud{font-size:11px;line-height:1.45;padding:6px 8px;max-width:62vw}
-    #tip{font-size:10px} #compass{width:96px} .btn{padding:10px 9px;min-width:46px;font-size:10.5px}
+    #hud{font-size:11px;line-height:1.45;padding:6px 8px}
+    #tip{font-size:10px} #compass{width:96px;height:96px}
+    .btn{padding:9px 8px;min-width:42px;font-size:10.5px}
+    #bJump{width:104px;height:104px} #steerPad{width:118px;height:118px}
+  }
+  @media (max-height:520px){                      /* landscape phones: rail runs along the top */
+    #rail{flex-direction:row;align-items:flex-start;max-width:72vw}
+    #compass{width:84px;height:84px} #left{max-width:40vw}
+    .btn{padding:8px 7px;min-width:38px}
+    #bJump{width:96px;height:96px} #steerPad{width:104px;height:104px}
   }
 </style>
 </head>
 <body>
-<div id="hud"></div>
-<canvas id="compass"></canvas>
-<div id="tip"></div>
+<div id="left"><div id="hud"></div><div id="tip"></div></div>
+
 <div id="ui">
+  <div id="rail">
+    <canvas id="compass"></canvas>
+    <div class="rrow">
+      <button class="btn" id="bHud">MIN</button>
+      <button class="btn" id="bReset">⟳</button>
+      <button class="btn" id="bMore">⋯</button>
+    </div>
+    <div class="rrow" id="rg2">
+      <button class="btn" id="bTilt">TILT ON</button>
+      <button class="btn" id="bAid">AID SCOU</button>
+      <button class="btn" id="bAssist">BRAKE OFF</button>
+      <button class="btn" id="bQual">Q</button>
+      <button class="btn" id="bFull">⛶</button>
+    </div>
+  </div>
+
+  <div id="steerPad">drag here<br>to steer</div>
   <div id="stickBase"><div id="stickKnob"></div></div>
-  <div id="rowA">
-    <button class="btn" id="bHud">MIN</button>
-    <button class="btn" id="bSense">SENSE</button>
-    <button class="btn" id="bSight">SIGHT</button>
-    <button class="btn" id="bReset">⟳ RESET</button>
-    <button class="btn" id="bMore">⋯</button>
+
+  <div id="arc">
+    <div id="arcCol">
+      <button class="btn" id="bSense">SENSE</button>
+      <button class="btn" id="bSight">SIGHT</button>
+    </div>
+    <div class="btn" id="bJump">JUMP</div>
   </div>
-  <div id="rowB">
-    <button class="btn" id="bAid">AID</button>
-    <button class="btn" id="bTilt">TILT</button>
-    <button class="btn" id="bAssist">BRAKE</button>
-    <button class="btn" id="bFull">⛶</button>
-    <button class="btn" id="bQual">Q</button>
-  </div>
-  <div class="btn" id="bJump">JUMP</div>
 </div>
+
 <button id="retry">⟳ RETRY</button>
 
 <script type="module">
@@ -139,7 +175,6 @@ const GROW_DELAY = 0.65, GROW_DUR = 0.4;
 
 /* ---------- navigation aid ---------- */
 const GUIDEMODE = ['blind', 'scout', 'correct', 'rail'];
-let guideMode = 1;
 const SIGHT_DUR = 2.5, SIGHT_COOL = 7, SIGHT_HALF = 2.5;
 const STUB_LEN = 5.5, OFF_COURSE_AFTER = 3.0;
 const PATHFINDER_BONUS = 50;
@@ -155,6 +190,21 @@ const PING_DUR = 2.4, PING_COOL = 9, PING_R = 30;
 
 const GUIDE_N = 64;
 
+/* ---------- tilt steering (default on touch) ----------
+   gamma = rotation about the device's long axis, beta about its short one,
+   so the two SWAP ROLES when the phone lies down. Change these two strings
+   if a phone steers backwards in one orientation only. */
+const TILT_PORTRAIT_AXIS  = 'gamma';
+const TILT_LANDSCAPE_AXIS = 'beta';
+const TILT_BAND  = 18;    // degrees of lean for full rudder
+const TILT_DEAD  = 0.08;  // ~1.5° deadzone: sensor noise must not crawl the heading
+const TILT_CAL_MS  = 700; // calibrate "straight" over TIME …
+const TILT_CAL_MIN = 3;   // … never from fewer samples than this (count-only deadlocks on Android)
+const TILT_STALE   = 2.0; // s with no event => sensor unusable, stick takes over
+const TILT_REBASE  = 4.0; // s of straight travel => baseline creeps to your grip
+
+const STICK_X = 0.40, STICK_Y = 0.50;   // stick engages in the bottom-left quadrant only
+
 const MAXSNOW = 480;
 const TREES = 26, FENCES = 10, HOLLY = 14, GIFTS = 32, MEN = 5, RINGS = 3, LIGHTS = 22;
 
@@ -162,6 +212,15 @@ let store = null; try { store = window.localStorage; } catch (e) {}
 let best = +(store && store.best) || 0;
 let bestLap = +(store && store.bestLap) || 0;
 let bestWorld = +(store && store.bestWorld) || 0;
+
+function loadPrefs() {
+  try { return JSON.parse((store && store.prefs) || '{}') || {}; } catch (e) { return {}; }
+}
+const prefs = loadPrefs();
+function savePref(k, v) {
+  try { if (store) { prefs[k] = v; store.prefs = JSON.stringify(prefs); } } catch (e) {}
+}
+const isInt = v => Number.isInteger(v);
 
 /* ---------- renderer ---------- */
 const renderer = new THREE.WebGLRenderer({
@@ -200,7 +259,8 @@ const PRESETS = [
   { dpr: 1.5, sub: 4, shadow: 768,  type: THREE.PCFShadowMap,     snow: 300, shadows: true  },
   { dpr: 2.0, sub: 4, shadow: 1024, type: THREE.PCFSoftShadowMap, snow: 480, shadows: true  }
 ];
-let q = (coarsePrimary && Math.min(innerWidth, innerHeight) < 900) ? 1 : 2;
+let q = isInt(prefs.q) ? clamp(prefs.q, 0, PRESETS.length - 1)
+                      : ((coarsePrimary && Math.min(innerWidth, innerHeight) < 900) ? 1 : 2);
 let snowBudget = PRESETS[q].snow;
 
 /* ---------- the Christmas star, sky ---------- */
@@ -780,6 +840,7 @@ guide.frustumCulled = false;
 surface.add(guide);
 
 let guideReveal = 0, offCourseT = 0, correctingFlag = false;
+let guideMode = isInt(prefs.aid) ? clamp(prefs.aid, 0, 3) : 1;
 
 function stepGuide(dt, gateD, relAbs, ddR) {
   let target = 0;
@@ -930,14 +991,15 @@ function bearingOf(dirL, uL) {
 
 const compassCv = document.getElementById('compass');
 const cctx = compassCv.getContext('2d');
-let showCompass = true;
+let showCompass = prefs.compass !== false;
 
 function drawCompass(headB, gateB, gateD, gateHalfV, ddR, okGate,
                      giftB, giftD, giftHalfV2, giftDots, okGift, leftGifts, pdR, lvl) {
   if (!showCompass) { compassCv.style.display = 'none'; return; }
   compassCv.style.display = 'block';
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const SZ = window.innerWidth < 720 ? 96 : 132;
+  const shortSide = Math.min(window.innerWidth, window.innerHeight);
+  const SZ = shortSide < 520 ? 84 : (window.innerWidth < 720 ? 96 : 132);
   if (compassCv.width !== Math.round(SZ * dpr)) {
     compassCv.width = compassCv.height = Math.round(SZ * dpr);
     compassCv.style.width = compassCv.style.height = SZ + 'px';
@@ -1124,7 +1186,7 @@ parts.frustumCulled = false;
 scene.add(parts);
 let pool = [];
 
-/* ---------- state ---------- */
+/* ---------- state: ONE declared block, above every reader ---------- */
 let pos = new THREE.Vector3(0, R, 0);
 let heading = new THREE.Vector3(0, 0, 1);
 let vel = new THREE.Vector3();
@@ -1135,39 +1197,81 @@ let invuln = 0, hitCool = 0, dead = false, deadT = 0, phase = 0;
 let armed = false, sinceGate = 0, lapTime = 0, lapGifts = 0, lapLog = [];
 let world = 1, perfect = 0, streak = 0, regenFlash = 0, note = '', noteT = 0, grownCount = 0;
 let sightT = 0, sightCool = 0, sightsThisLap = 0, correctionsThisLap = 0, pathfinders = 0;
-let prevGateD = 0, ddRate = 0, gateHalf = 12, gateChimeT = 0, sfxOn = true;
+let prevGateD = 0, ddRate = 0, gateHalf = 12, gateChimeT = 0, sfxOn = prefs.chime !== false;
+let assistNote = '';
 let headB = 0, gateB = 0, lat = 90, lon = 0, bearingOK = true;
-let zoom = 0.5, yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
+let zoom = typeof prefs.zoom === 'number' ? clamp(prefs.zoom, 0.4, 2.0) : 0.5;
+let yaw = 0, pitch = 0, follow = true, dragging = false, debug = false;
 const ZOOM_MIN = 0.4, ZOOM_MAX = 2.0;
 const YAW_MAX = 0.55, keys = {};
 
 /* ---------- HUD verbosity: off / less / play / debug ---------- */
 const HUDLVL = ['off', 'less', 'play', 'debug'];
 const HUDTAG = ['OFF', 'MIN', 'PLAY', 'DBG'];
-let hudLevel = TOUCH_UI ? 1 : 2;
+let hudLevel = isInt(prefs.hud) ? clamp(prefs.hud, 0, 3) : (TOUCH_UI ? 1 : 2);
 
 const hud = document.getElementById('hud'), tip = document.getElementById('tip');
 const helper = new THREE.AxesHelper(0.5); helper.visible = false; hero.add(helper);
 
-/* ---------- touch controls ---------- */
+/* ---------- touch controls: edge-anchored, nothing bottom-centre ---------- */
 const ui = document.getElementById('ui');
 const baseEl = document.getElementById('stickBase'), knobEl = document.getElementById('stickKnob');
+const steerPad = document.getElementById('steerPad');
 const bJump = document.getElementById('bJump'), bTilt = document.getElementById('bTilt');
 const bAssist = document.getElementById('bAssist'), bFull = document.getElementById('bFull');
 const bAid = document.getElementById('bAid'), bSight = document.getElementById('bSight');
 const bSense = document.getElementById('bSense'), bHud = document.getElementById('bHud');
 const bReset = document.getElementById('bReset'), bMore = document.getElementById('bMore');
 const bQual = document.getElementById('bQual');
-const rowB = document.getElementById('rowB');
+const rg2 = document.getElementById('rg2');
 const retryEl = document.getElementById('retry');
 const usingUI = () => ui.classList.contains('on');
 if (TOUCH_UI) ui.classList.add('on');
 
+const TILTNAME = ['off', 'on', 'flipped'];
+const TILTSHORT = ['OFF', 'ON', 'REV'];
+
 const stick = { active: false, ax: 0, ay: 0, dx: 0, dy: 0, turn: 0, throttle: 0, rad: 46 };
-let tiltMode = 0, tiltMag = 0, betaBase = null;
-let assist = TOUCH_UI, assistNote = '';
+
+/* tilt is the DEFAULT on touch; BRAKE is opt-in everywhere */
+let tiltMode  = isInt(prefs.tilt) ? clamp(prefs.tilt, 0, 2) : (TOUCH_UI ? 1 : 0);
+let assist    = typeof prefs.assist === 'boolean' ? prefs.assist : false;
+
+let tiltRaw = 0, tiltMag = 0, tiltAge = 99, tiltLive = false;
+let tiltBase = null, tiltSamples = [], tiltCalT0 = 0, tiltStill = 0;
+let tiltLean = 0, tiltBeta = 0, tiltGamma = 0;
+/* diagnostics: the sensor's silence must be distinguishable from centred steering */
+let tiltSeen = 0, tiltWarned = false, tiltPermAsked = false, tiltPerm = 'n/a';
+
 const pointers = new Map();
 const lookDrag = { drag: null };
+
+function needsTiltPerm() {
+  return typeof DeviceOrientationEvent !== 'undefined' &&
+         typeof DeviceOrientationEvent.requestPermission === 'function';
+}
+/* iOS: requestPermission() only works from a user gesture, so it rides on the first tap.
+   A denial is recorded but NEVER stored: a mis-tap must not disable tilt for good. */
+function askTilt() {
+  tiltPermAsked = true;
+  if (!needsTiltPerm()) { tiltPerm = 'not required'; return; }
+  try {
+    const p = DeviceOrientationEvent.requestPermission();
+    if (!p || !p.then) { tiltPerm = 'unsupported'; return; }
+    p.then(st => {
+      tiltPerm = st;
+      if (st !== 'granted') tiltMode = 0;
+    }).catch(() => { tiltPerm = 'gesture only'; });
+  } catch (e) { tiltPerm = 'failed'; }
+}
+function ensureTiltPerm() {
+  if (tiltPermAsked || !tiltMode) return;
+  askTilt();
+}
+function resetTiltCal() {
+  tiltBase = null; tiltSamples = []; tiltCalT0 = 0; tiltStill = 0;
+  tiltRaw = 0; tiltMag = 0; tiltLean = 0; tiltAge = 99;
+}
 
 function stickDraw() {
   if (!stick.active) { baseEl.style.display = 'none'; return; }
@@ -1177,10 +1281,11 @@ function stickDraw() {
 }
 
 renderer.domElement.addEventListener('pointerdown', e => {
-  acx();
+  acx(); ensureTiltPerm();
   const w = window.innerWidth, h = window.innerHeight;
-  const leftZone = e.clientX < w * 0.45 && e.clientY > h * 0.35;
-  if (usingUI() && leftZone && !stick.active) {
+  /* steering lives in the bottom-left quadrant only — never over the player */
+  const leftZone = usingUI() && e.clientX < w * STICK_X && e.clientY > h * STICK_Y;
+  if (leftZone && !stick.active) {
     stick.active = true;
     stick.ax = e.clientX; stick.ay = e.clientY; stick.dx = 0; stick.dy = 0;
     stick.turn = 0; stick.throttle = 0;
@@ -1237,27 +1342,30 @@ window.addEventListener('pointercancel', e => {
   else { dragging = pointers.size > 0; lookDrag.drag = null; }
 });
 
-bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); jump(); });
+bJump.addEventListener('pointerdown', e => { e.preventDefault(); acx(); ensureTiltPerm(); jump(); });
 bAid.addEventListener('pointerdown', e => { e.preventDefault(); acx(); cycleAid(); });
 bSight.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
 bSense.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSense(); });
 bHud.addEventListener('pointerdown', e => { e.preventDefault(); cycleHUD(); });
 bReset.addEventListener('pointerdown', e => { e.preventDefault(); acx(); reset(); });
 bQual.addEventListener('pointerdown', e => { e.preventDefault(); acx(); cycleQuality(); });
-bMore.addEventListener('pointerdown', e => { e.preventDefault(); rowB.classList.toggle('on'); });
+bMore.addEventListener('pointerdown', e => { e.preventDefault(); rg2.classList.toggle('on'); });
 retryEl.addEventListener('pointerdown', e => { e.preventDefault(); acx(); reset(); });
 compassCv.addEventListener('pointerdown', e => { e.preventDefault(); acx(); doSight(); });
 bTilt.addEventListener('pointerdown', e => {
   e.preventDefault(); acx();
-  tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0;
-  if (tiltMode && typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission === 'function') {
-    DeviceOrientationEvent.requestPermission()
-      .then(s => { if (s !== 'granted') tiltMode = 0; })
-      .catch(() => { tiltMode = 0; });
-  }
+  if (!tiltMode && needsTiltPerm()) { tiltPermAsked = false; }   /* re-enabling: ask again */
+  tiltMode = (tiltMode + 1) % 3;
+  resetTiltCal();
+  if (tiltMode) ensureTiltPerm();
+  savePref('tilt', tiltMode);                                    /* the choice, never the denial */
+  setNote('steer: ' + TILTNAME[tiltMode] + (tiltPerm === 'denied' ? ' · permission denied' : ''));
 });
-bAssist.addEventListener('pointerdown', e => { e.preventDefault(); acx(); assist = !assist; });
+bAssist.addEventListener('pointerdown', e => {
+  e.preventDefault(); acx();
+  assist = !assist; savePref('assist', assist);
+  setNote('BRAKE ' + (assist ? 'on — the planet slows you for obstacles' : 'off — your speed is yours'));
+});
 bFull.addEventListener('pointerdown', e => {
   e.preventDefault();
   const el = document.documentElement;
@@ -1265,29 +1373,67 @@ bFull.addEventListener('pointerdown', e => {
   else (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
 });
 
-window.addEventListener('deviceorientation', e => {
-  if (!tiltMode) { tiltMag = 0; return; }
-  const landscape = window.innerWidth > window.innerHeight;
-  let v = landscape ? (e.beta || 0) : (e.gamma || 0);
-  if (landscape) { if (betaBase === null) betaBase = v; v -= betaBase; }
-  const s = clamp(v / 20, -1, 1);
-  tiltMag = tiltMode === 2 ? -s : s;
-});
-window.addEventListener('orientationchange', () => { betaBase = null; setTimeout(onResize, 120); });
+/* ---------- orientation → steering ---------- */
+function screenAngle() {
+  const so = (window.screen && screen.orientation) ? screen.orientation.angle : null;
+  if (typeof so === 'number' && isFinite(so)) return ((Math.round(so) % 360) + 360) % 360;
+  if (typeof window.orientation === 'number') return ((Math.round(window.orientation) % 360) + 360) % 360;
+  return window.innerWidth > window.innerHeight ? 90 : 0;
+}
+function leanOf(e) {
+  const a = screenAngle();
+  const useGamma = ((a === 0 || a === 180) ? TILT_PORTRAIT_AXIS : TILT_LANDSCAPE_AXIS) === 'gamma';
+  let v = useGamma ? e.gamma : e.beta;
+  if (a === 180 || a === 270) v = -v;
+  return (typeof v === 'number' && isFinite(v)) ? v : null;
+}
+function onOrient(e) {
+  tiltSeen++; tiltAge = 0;
+  if (!tiltMode) { tiltLive = false; return; }
+  if (e.beta === null && e.gamma === null) return;      /* no sensor in this frame */
+  tiltBeta = e.beta || 0; tiltGamma = e.gamma || 0;
+  const v = leanOf(e);
+  if (v === null) return;
+  tiltLean = v; tiltLive = true;
+
+  if (tiltBase === null) {
+    if (!tiltCalT0) tiltCalT0 = performance.now();
+    tiltSamples.push(v);
+    /* time-bounded, not count-bounded: some Android fires only on change, so a still
+       phone would never reach a fixed sample count and calibration would never finish */
+    if (tiltSamples.length >= TILT_CAL_MIN && performance.now() - tiltCalT0 >= TILT_CAL_MS) {
+      const s = tiltSamples.slice().sort((x, y) => x - y);   /* median: mid-lean at load
+        must not become the new "straight" */
+      tiltBase = s[s.length >> 1];
+      tiltSamples = [];
+      setNote('lean the phone left/right to steer');
+    }
+    return;
+  }
+  let s = clamp((v - tiltBase) / TILT_BAND, -1, 1);
+  if (Math.abs(s) < TILT_DEAD) s = 0;
+  tiltRaw = tiltMode === 2 ? -s : s;
+}
+window.addEventListener('deviceorientation', onOrient);
+window.addEventListener('deviceorientationabsolute', onOrient);   /* some Android fires only this */
+window.addEventListener('orientationchange', () => { resetTiltCal(); setTimeout(onResize, 120); });
 
 function cycleAid() {
   guideMode = (guideMode + 1) % GUIDEMODE.length;
   guideReveal = 0; offCourseT = 0; correctingFlag = false;
+  savePref('aid', guideMode);
   bAid.textContent = 'AID ' + GUIDEMODE[guideMode].slice(0, 4).toUpperCase();
   setNote('aid: ' + GUIDEMODE[guideMode]);
 }
 function cycleHUD() {
   hudLevel = (hudLevel + 1) % HUDLVL.length;
   bHud.textContent = HUDTAG[hudLevel];
+  savePref('hud', hudLevel);
 }
 function cycleQuality() {
   q = (q + 1) % PRESETS.length;
   applyQuality(); adaptCool = 6;
+  savePref('q', q);
   bQual.textContent = 'Q' + q;
   setNote('quality q' + q);
 }
@@ -1315,6 +1461,8 @@ function reset() {
   sightT = 0; sightCool = 0; sightsThisLap = 0; correctionsThisLap = 0; pathfinders = 0;
   pingT = 0; pingCool = 0; sensesThisLap = 0;
   prevGateD = 0; ddRate = 0; guideReveal = 0; offCourseT = 0; correctingFlag = false;
+  assistNote = '';
+  resetTiltCal();
   retryEl.classList.remove('on');
   newWorld(SPAWN); clearTrail(); seedSnow();
   cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
@@ -1372,7 +1520,7 @@ const MELODY = [
   [N.D4,1],[N.D4,1],[N.E4,1],[N.D4,1],[N.G4,1],[N.D4,2],
   [N.E4,1],[N.G4,1],[N.C5,1.5],[N.D5,0.5],[N.E5,4], [0,2]
 ];
-let musicOn = false, nextT = 0, noteIdx = 0;
+let musicOn = prefs.music === true, nextT = 0, noteIdx = 0;
 const BEAT = 60 / 138;
 function tickMusic() {
   if (!musicOn) return;
@@ -1556,6 +1704,17 @@ function setNote(s) { note = s; noteT = 4; }
 
 /* ---------- step ---------- */
 function step(dt, t) {
+  tiltAge += dt;
+  if (tiltAge > TILT_STALE) tiltLive = false;
+  tiltMag += ((tiltLive ? tiltRaw : 0) - tiltMag) * Math.min(1, dt * 8);
+
+  /* grip drift: a comfortable cradle must not steer you forever. After TILT_REBASE of
+     genuinely straight travel the baseline creeps toward the current angle. */
+  if (tiltLive && tiltBase !== null && Math.abs(tiltMag) < 0.06) {
+    tiltStill += dt;
+    if (tiltStill > TILT_REBASE) tiltBase += (tiltLean - tiltBase) * Math.min(1, dt * 0.25);
+  } else tiltStill = 0;
+
   const kb = ((keys.KeyD || keys.ArrowRight) ? 1 : 0) - ((keys.KeyA || keys.ArrowLeft) ? 1 : 0);
   const mag = clamp(kb + stick.turn + tiltMag, -1, 1);
   assistNote = '';
@@ -1578,6 +1737,7 @@ function step(dt, t) {
     else factor = Math.max(factor, 1 + 0.35 * stick.throttle);
   }
 
+  /* BRAKE is opt-in: when off, nothing touches your speed but you and the trees */
   const q = surface.quaternion;
   const th = threat(q);
   const lookAhead = Math.max(1.2, vel.length() * 1.15);
@@ -1885,11 +2045,12 @@ function buildHUD(D) {
 
   if (lvl < 3) return L.join('\n');
 
-  /* ---- debug: everything ---- */
+  /* ---- debug: everything, incl. why the sensor may be silent ---- */
   L.push(`h ${D.h} m v ${D.v} m/s ${D.airTxt}  peak ${D.peak} m  bump ${bumps}`);
   L.push(`prints ${D.live}/${MAXS} ${fade ? 'fading' : 'persist'}  build ${grownCount}/${growables.length}  you ${D.latTxt} ${D.lonTxt}`);
   L.push(`sight ${D.sight} m ≈ ${D.sightT} s  ahead ${D.ahead}${assistNote}`);
   L.push(`steer ${D.steer} BRAKE ${assist ? 'on' : 'off'} zoom ${zoom.toFixed(2)} ui ${usingUI() ? 'on' : 'off'}`);
+  L.push(`tilt ${tiltPerm} ev ${tiltSeen} ang ${screenAngle()} β ${tiltBeta.toFixed(1)} γ ${tiltGamma.toFixed(1)} base ${tiltBase === null ? 'calibrating' : tiltBase.toFixed(1)} lean ${tiltLean.toFixed(1)} mag ${tiltMag.toFixed(2)} secure ${window.isSecureContext === false ? 'NO' : 'yes'}`);
   L.push(`q${q} (${sun.shadow.mapSize.width}px dpr ${renderer.getPixelRatio()}) ❄ ${snowOn ? snowBudget : 'off'} 🎵 ${musicOn ? 'on' : 'off'} chime ${sfxOn ? 'on' : 'off'} compass ${showCompass ? 'on' : 'off'}`);
   L.push(`best ${best} / ${bestLap}/${GIFTS} / w${bestWorld}  perfect ${perfect} streak ${streak} pathfinder ${pathfinders}`);
   L.push(`aid ${GUIDEMODE[guideMode]} sights ${sightsThisLap} senses ${sensesThisLap} corr ${correctionsThisLap}`);
@@ -1910,26 +2071,29 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyX') clearTrail();
   if (e.code === 'KeyG') { newWorld(); setNote('planet remade (manual)'); }
   if (e.code === 'KeyN') snowOn = !snowOn;
-  if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; betaBase = null; tiltMag = 0; }
-  if (e.code === 'KeyB') assist = !assist;
+  if (e.code === 'KeyV') { tiltMode = (tiltMode + 1) % 3; resetTiltCal(); savePref('tilt', tiltMode); }
+  if (e.code === 'KeyB') { assist = !assist; savePref('assist', assist); setNote('BRAKE ' + (assist ? 'on' : 'off')); }
   if (e.code === 'KeyU') ui.classList.toggle('on');
   if (e.code === 'KeyP') cycleAid();
   if (e.code === 'KeyH') doSight();
   if (e.code === 'KeyO') doSense();
   if (e.code === 'KeyY') cycleHUD();
-  if (e.code === 'KeyI') { showCompass = !showCompass; }
-  if (e.code === 'KeyK') { sfxOn = !sfxOn; setNote('proximity chime ' + (sfxOn ? 'on' : 'off')); }
-  if (e.code === 'KeyM') { musicOn = !musicOn; const a = acx(); if (a) nextT = a.currentTime + 0.05; }
-  if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; bQual.textContent = 'Q0'; }
-  if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; bQual.textContent = 'Q1'; }
-  if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; bQual.textContent = 'Q2'; }
-  if (e.code === 'Minus' || e.code === 'Comma') zoom = Math.max(ZOOM_MIN, zoom - 0.1);
-  if (e.code === 'Equal' || e.code === 'Period') zoom = Math.min(ZOOM_MAX, zoom + 0.1);
+  if (e.code === 'KeyI') { showCompass = !showCompass; savePref('compass', showCompass); }
+  if (e.code === 'KeyK') { sfxOn = !sfxOn; savePref('chime', sfxOn); setNote('proximity chime ' + (sfxOn ? 'on' : 'off')); }
+  if (e.code === 'KeyM') { musicOn = !musicOn; savePref('music', musicOn); const a = acx(); if (a) nextT = a.currentTime + 0.05; }
+  if (e.code === 'Digit0') { q = 0; applyQuality(); adaptCool = 6; savePref('q', q); bQual.textContent = 'Q0'; }
+  if (e.code === 'Digit1') { q = 1; applyQuality(); adaptCool = 6; savePref('q', q); bQual.textContent = 'Q1'; }
+  if (e.code === 'Digit2') { q = 2; applyQuality(); adaptCool = 6; savePref('q', q); bQual.textContent = 'Q2'; }
+  if (e.code === 'Minus' || e.code === 'Comma') { zoom = Math.max(ZOOM_MIN, zoom - 0.1); savePref('zoom', zoom); }
+  if (e.code === 'Equal' || e.code === 'Period') { zoom = Math.min(ZOOM_MAX, zoom + 0.1); savePref('zoom', zoom); }
   if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) jump();
   keys[e.code] = 1;
 });
 window.addEventListener('keyup', e => keys[e.code] = 0);
-window.addEventListener('wheel', e => { zoom = clamp(zoom + e.deltaY * 0.0012, ZOOM_MIN, ZOOM_MAX); }, { passive: true });
+window.addEventListener('wheel', e => {
+  zoom = clamp(zoom + e.deltaY * 0.0012, ZOOM_MIN, ZOOM_MAX);
+  savePref('zoom', zoom);
+}, { passive: true });
 
 function onResize() {
   cam.aspect = window.innerWidth / window.innerHeight; cam.updateProjectionMatrix();
@@ -1945,22 +2109,26 @@ function adapt(dt) {
   sampT += dt; sampN++;
   if (sampN < 45) return;
   const avg = sampT / sampN; sampT = 0; sampN = 0;
-  if (avg > 0.026 && q > 0) { q--; applyQuality(); adaptCool = 4; bQual.textContent = 'Q' + q; }
-  else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; bQual.textContent = 'Q' + q; }
+  if (avg > 0.026 && q > 0) { q--; applyQuality(); adaptCool = 4; savePref('q', q); bQual.textContent = 'Q' + q; }
+  else if (avg < 0.0138 && q < PRESETS.length - 1) { q++; applyQuality(); adaptCool = 6; savePref('q', q); bQual.textContent = 'Q' + q; }
 }
 
 /* ---------- loop ---------- */
-let last = 0, lastSenseLabel = '', lastSightLabel = '';
+let last = 0, startT = performance.now();
+let lastSenseLabel = '', lastSightLabel = '', lastTiltLabel = '', lastAssistLabel = '';
 applyQuality();
 newWorld(SPAWN);
 bHud.textContent = HUDTAG[hudLevel];
 bAid.textContent = 'AID ' + GUIDEMODE[guideMode].slice(0, 4).toUpperCase();
 bQual.textContent = 'Q' + q;
+bTilt.textContent = 'TILT ' + TILTSHORT[tiltMode];
+bTilt.classList.toggle('on', tiltMode > 0);
+bAssist.textContent = 'BRAKE ' + (assist ? 'ON' : 'OFF');
+bAssist.classList.toggle('on', assist);
 cam.position.copy(surfacePlace(pos, travel, -CAM_BACK * zoom, camLift()));
 cam.up.copy(cam.position).normalize();
 cam.lookAt(surfacePlace(pos, travel, CAM_AHEAD * zoom, 0.2 + camLift() * 0.10));
 
-const TILTNAME = ['off', 'on', 'flipped'];
 renderer.setAnimationLoop(tms => {
   const t = tms / 1000, dt = Math.min(0.033, (t - last) || 0.016); last = t;
   surface.rotation.y += SPIN * dt;
@@ -2002,11 +2170,38 @@ renderer.setAnimationLoop(tms => {
   drawCompass(headB, gateB, res.gateD, gateHalf, ddRate, bearingOK,
               gbGift, gdGift, giftHalf, giftNear, okGift, left, pdRate, hudLevel);
 
-  /* button labels carry cooldowns, since a phone has no HUD line for them */
+  /* button labels carry their own cooldowns/state: at `less` the button IS the readout */
   const sl = pingCool > 0 ? 'SENSE ' + Math.ceil(pingCool) : 'SENSE';
   if (sl !== lastSenseLabel) { bSense.textContent = sl; bSense.classList.toggle('cool', pingCool > 0); lastSenseLabel = sl; }
   const sgl = sightCool > 0 ? 'SIGHT ' + Math.ceil(sightCool) : 'SIGHT';
   if (sgl !== lastSightLabel) { bSight.textContent = sgl; bSight.classList.toggle('cool', sightCool > 0); lastSightLabel = sgl; }
+  const al = 'BRAKE ' + (assist ? 'ON' : 'OFF');
+  if (al !== lastAssistLabel) { bAssist.textContent = al; bAssist.classList.toggle('on', assist); lastAssistLabel = al; }
+
+  /* the TILT chip names the failure mode instead of just saying ON/OFF */
+  const tl = !tiltMode ? 'TILT ' + TILTSHORT[tiltMode]
+    : (tiltSeen === 0 ? 'TILT ✗ none'
+    : (!tiltLive ? 'TILT no-data'
+    : 'TILT ' + (tiltMag >= 0 ? '+' : '') + tiltMag.toFixed(1)));
+  if (tl !== lastTiltLabel) {
+    bTilt.textContent = tl;
+    bTilt.classList.toggle('on', tiltMode > 0);
+    bTilt.classList.toggle('bad', tiltMode > 0 && (tiltSeen === 0 || !tiltLive));
+    lastTiltLabel = tl;
+  }
+  if (tiltMode > 0 && tiltSeen === 0) ensureTiltPerm();   /* retry: the ask needs a gesture */
+
+  /* one-shot plain-language diagnosis of a silent sensor */
+  if (usingUI() && tiltMode === 1 && !tiltWarned && tiltSeen === 0 &&
+      performance.now() - startT > 4000) {
+    tiltWarned = true;
+    setNote('no tilt sensor events — ' +
+      (window.isSecureContext === false ? 'needs https' : 'blocked in this frame') +
+      ' · drag bottom-left to steer');
+  }
+
+  /* the steering pad is a hint, not chrome: shown only when the stick is the only way left */
+  steerPad.classList.toggle('show', usingUI() && (tiltMode === 0 || !tiltLive || stick.active));
 
   let live = 0;
   for (let i = 0; i < MAXS; i++) if (tLife[i] > 0) live++;
@@ -2014,6 +2209,11 @@ renderer.setAnimationLoop(tms => {
   const v = Math.max(0.1, vel.length());
   const rel = ((gateB - headB + 540) % 360) - 180;
   const grel = ((gbGift - headB + 540) % 360) - 180;
+
+  const steerTxt = stick.active ? 'stick'
+    : tiltMode === 0 ? (usingUI() ? 'stick/keys' : 'keys')
+    : (tiltSeen === 0 ? 'tilt no-sensor'
+    : (tiltLive ? 'tilt ' + TILTNAME[tiltMode] : 'tilt no-data'));
 
   const D = {
     gateD: res.gateD.toFixed(1),
@@ -2031,17 +2231,17 @@ renderer.setAnimationLoop(tms => {
     live, sight: sight.toFixed(1), sightT: (sight / v).toFixed(1),
     ahead: res.gap > 30 ? 'clear' : `${res.kind} ${res.gap.toFixed(1)} m`,
     latTxt: dms(lat), lonTxt: dms(lon),
-    steer: stick.active ? 'stick' : tiltMode ? 'tilt ' + TILTNAME[tiltMode] : follow ? 'keys' : 'orbit'
+    steer: steerTxt
   };
 
   hud.textContent = buildHUD(D);
   hud.classList.toggle('off', hudLevel === 0);
   tip.classList.toggle('off', hudLevel === 0);
   tip.textContent = hudLevel === 1
-    ? (usingUI() ? 'tap dial = sight · O/SENSE sweeps gifts · Y or HUD = more/less text'
-                  : 'SPACE jump · A/D turn · H sight · O sense · Y text level · R restart')
+    ? (usingUI() ? 'lean to steer · JUMP bottom-right · tap dial = sight · SENSE sweeps gifts'
+                 : 'SPACE jump · A/D turn · H sight · O sense · Y text level · R restart')
     : (usingUI()
-        ? 'mint = nearest gift · gold = gate · ⋯ for AID/TILT/BRAKE/Q · ⟳ restart, or tap after game over'
+        ? 'mint = nearest gift · gold = gate · ⋯ = TILT/AID/BRAKE/Q · ⟳ restart, or tap after game over'
         : 'A/D turn · SPACE jump · Shift walk · S stop · O sense · H sight · P aid · Y text · I dial · K chime · C camera · wheel zoom · V tilt · B brake · U touch UI · M music · N snow · T trail · L persist · X clear · G remake · 0/1/2 quality · R restart');
 
   adapt(dt);
