@@ -66,7 +66,8 @@
         <div class="row"><span>pitch up / down</span><k>R F</k></div>
         <div class="row"><span>charge &amp; throw</span><k>hold, release &middot; space</k></div>
         <div class="row"><span>just a splash</span><k>quick tap on water</k></div>
-        <div class="row"><span>orbit &middot; zoom &middot; pan</span><k>RMB &middot; wheel &middot; MMB</k></div>
+        <div class="row"><span>orbit</span><k>RMB drag</k></div>
+        <div class="row"><span>zoom &middot; raise camera</span><k>wheel &middot; MMB drag</k></div>
         <div class="row"><span>clear &middot; wind &middot; debug</span><k>C W D</k></div>
       </div>
       <div class="dbg" id="dbg"></div>
@@ -344,13 +345,15 @@ float _in=inWater(_o.xz,_o.y);
         float sh=pow(clamp(refl.y*1.25,0.0,1.0),0.55);
         vec3 sky=mix(vec3(0.42,0.53,0.58),vec3(0.075,0.24,0.44),sh);
         float dp=clamp(-(vP.y+${FLOOR.toFixed(2)}*exp(-pow(rr/7.5,2.0)))/1.35,0.0,1.0);
-        vec3 deep=mix(vec3(0.055,0.15,0.15),vec3(0.014,0.06,0.075),dp*0.85);
+        vec3 deep=mix(vec3(0.23,0.36,0.33),vec3(0.10,0.20,0.22),dp*0.85);
         vec3 col=mix(deep,sky,fres);
         col += vec3(1.0,0.95,0.85)*pow(max(dot(reflect(-uSun,n),normalize(ro)),0.0),220.0)*2.4;
         col=mix(col,vec3(0.42,0.50,0.54),smoothstep(0.12,0.30,abs(vH))*0.35);
         float fd=length(cameraPosition-vP);
         col=mix(col,uFogC,1.0-exp(-uFogD*uFogD*fd*fd));
-        gl_FragColor=vec4(col,0.90*(1.0-smoothstep(_WR-0.55,_WR-0.05,rr)));
+        /* looking down you see through it; at a grazing angle you see the reflection */
+        float alpha=clamp(mix(0.26,0.93,smoothstep(0.02,0.45,fres))+dp*0.20,0.0,0.94);
+        gl_FragColor=vec4(col,alpha*(1.0-smoothstep(_WR-0.55,_WR-0.05,rr)));
         ${OUT_GLSL}
       }`
          });
@@ -559,22 +562,32 @@ float _in=inWater(_o.xz,_o.y);
          scene.add(new THREE.Mesh(g,mat));
      }
 
-     /* ───────── jetty the thrower stands on ───────── */
-     const thrower=new THREE.Vector3(0,0,POND_R+3.4);
+     /* ───────── the thrower: always on the shore nearest the camera ───────── */
+     const THROW_R = POND_R+3.4;
+     const thrower=new THREE.Vector3(0,0,THROW_R);
+     let aimOffset=0, aimYaw=Math.PI;   /* aimOffset 0 = straight at the pond centre */
+     const dockGrp=new THREE.Group();
      {
-         const gy=groundAt(thrower.x,thrower.z);
-         THROW_H=gy+1.65;
          const jm=new THREE.MeshStandardMaterial({color:0x8c8477,roughness:0.95,flatShading:true});
          const deck=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.22,1.8),jm);
-         deck.position.set(thrower.x,gy+0.10,thrower.z);
-         deck.castShadow=true; deck.receiveShadow=true;
-         scene.add(deck);
+         deck.position.y=0.10; deck.castShadow=true; deck.receiveShadow=true;
+         dockGrp.add(deck);
          const lm=new THREE.MeshStandardMaterial({color:0x6d6558,roughness:0.95});
          for (const sx of [-0.85,0.85]) for (const sz of [-0.7,0.7]){
              const l=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.9,0.18),lm);
-             l.position.set(thrower.x+sx,gy-0.4,thrower.z+sz);
-             l.castShadow=true; scene.add(l);
+             l.position.set(sx,-0.4,sz); l.castShadow=true; dockGrp.add(l);
          }
+         const post=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.06,1.1,6),lm);
+         post.position.set(0.95,0.65,-0.75); post.castShadow=true; dockGrp.add(post);
+         scene.add(dockGrp);
+     }
+     function syncThrower(){
+         thrower.set(Math.sin(cam.yaw)*THROW_R,0,Math.cos(cam.yaw)*THROW_R);
+         thrower.y=groundAt(thrower.x,thrower.z);
+         THROW_H=thrower.y+1.65;
+         dockGrp.position.copy(thrower);
+         dockGrp.rotation.y=cam.yaw;
+         aimYaw=cam.yaw+Math.PI+aimOffset;
      }
 
      /* ───────── water sampling and splashes ───────── */
@@ -613,7 +626,7 @@ float _in=inWater(_o.xz,_o.y);
                     fx:0,fz:0,flee:0,air:0,pop:0,seed:i*7.13});
      }
      const fishMesh=new THREE.InstancedMesh(new THREE.ConeGeometry(0.1,0.44,5),
-                                            new THREE.MeshStandardMaterial({transparent:true,opacity:0.6,roughness:0.6,
+                                            new THREE.MeshStandardMaterial({transparent:true,opacity:0.8,roughness:0.6,
                                                                             depthWrite:false,flatShading:true}),NFISH);
      fishMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
      fishMesh.renderOrder=1;
@@ -898,10 +911,13 @@ float _in=inWater(_o.xz,_o.y);
      }
 
      /* ───────── camera · aim feedback (heading arrow + power bar, no landing rail) ───────── */
-     let aimYaw=Math.atan2(-thrower.x,-thrower.z), aimPitch=0.14, power=0.35;
+     let aimPitch=0.30, power=0.35;
      let charging=false, chargeT=0, lastThrow=-9;
-     const cam={r:24,yaw:0.3,pitch:0.62,target:new THREE.Vector3(0,0.25,0)};
+     const cam={r:23,yaw:0.35,pitch:0.52,target:new THREE.Vector3(0,0.25,0)};
      function syncCam(){
+         syncThrower();
+         /* frame between pond and thrower, so he reads in the lower third, not off-frame */
+         cam.target.set(thrower.x*0.30, thrower.y*0.30+0.30, thrower.z*0.30);
          const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
          camera.position.set(cam.target.x+Math.sin(cam.yaw)*cp*cam.r,
                              cam.target.y+sp*cam.r, cam.target.z+Math.cos(cam.yaw)*cp*cam.r);
@@ -997,16 +1013,13 @@ float _in=inWater(_o.xz,_o.y);
          drag.x=e.clientX; drag.y=e.clientY;
          if (drag.mode==='aim'){
              drag.moved+=Math.abs(dx)+Math.abs(dy);
-             if (drag.moved>5){ aimYaw-=dx*0.006; aimPitch=clamp(aimPitch-dy*0.005,-0.05,1.2); }
+             if (drag.moved>5){ aimOffset-=dx*0.006; aimPitch=clamp(aimPitch-dy*0.005,0.05,1.2); syncThrower(); }
          } else if (drag.mode==='orbit'){
-             cam.yaw-=dx*0.006; cam.pitch=clamp(cam.pitch+dy*0.005,-0.05,1.15); syncCam();
+             cam.yaw-=dx*0.006; cam.pitch=clamp(cam.pitch+dy*0.005,0.20,1.25); syncCam();
          } else {
-             const k=cam.r*0.0016;
-             const right=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0);
-             const fwd=new THREE.Vector3().crossVectors(right,UPV).normalize();
-             cam.target.addScaledVector(right,-dx*k).addScaledVector(fwd,-dy*k);
-             cam.target.x=clamp(cam.target.x,-18,18);
-             cam.target.z=clamp(cam.target.z,-18,18);
+             /* dolly + raise instead of free pan: the thrower must stay in frame */
+             cam.r=clamp(cam.r*(1-dx*0.004),13,42);
+             cam.pitch=clamp(cam.pitch+dy*0.005,0.20,1.25);
              syncCam();
          }
      });
@@ -1019,7 +1032,7 @@ float _in=inWater(_o.xz,_o.y);
      });
      cvs.addEventListener('wheel',e=>{
          e.preventDefault();
-         cam.r=clamp(cam.r*(1+Math.sign(e.deltaY)*0.09),9,46);
+         cam.r=clamp(cam.r*(1+Math.sign(e.deltaY)*0.09),13,42);
          syncCam();
      },{passive:false});
      cvs.addEventListener('contextmenu',e=>e.preventDefault());
@@ -1039,10 +1052,10 @@ float _in=inWater(_o.xz,_o.y);
          else if (k==='w') document.getElementById('bWind').click();
          else if (k==='d') document.getElementById('bDebug').click();
          else if (k==='?'||k==='/') document.getElementById('bHelp').click();
-         else if (k==='q') aimYaw+=0.07;
-         else if (k==='e') aimYaw-=0.07;
-         else if (k==='r') aimPitch=clamp(aimPitch+0.03,-0.05,1.2);
-         else if (k==='f') aimPitch=clamp(aimPitch-0.03,-0.05,1.2);
+         else if (k==='q'){ aimOffset+=0.07; syncThrower(); }
+         else if (k==='e'){ aimOffset-=0.07; syncThrower(); }
+         else if (k==='r'){ aimPitch=clamp(aimPitch+0.03,0.05,1.2); syncThrower(); }
+         else if (k==='f'){ aimPitch=clamp(aimPitch-0.03,0.05,1.2); syncThrower(); }
          else if (k===' '){ e.preventDefault(); if (!charging){ charging=true; chargeT=0; } }
      });
      addEventListener('keyup',e=>{
@@ -1064,14 +1077,15 @@ float _in=inWater(_o.xz,_o.y);
      const yawCtx=setupRig(yawC,DW,DH), powCtx=setupRig(powC,PW,PH);
      let dialRef=null, dialDrag=false, powDrag=false;
      yawC.addEventListener('pointerdown',e=>{
-         dialRef={yaw:aimYaw,x:e.clientX-yawC.getBoundingClientRect().left};
+         dialRef={off:aimOffset,x:e.clientX-yawC.getBoundingClientRect().left};
          dialDrag=true; yawC.setPointerCapture(e.pointerId);
      });
      yawC.addEventListener('pointermove',e=>{
          if (!dialDrag) return;
          const r=yawC.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
-         aimYaw=dialRef.yaw+(x-dialRef.x)*0.016;
-         if (Math.abs(x-48)>28) aimPitch=clamp(aimPitch-(y-48)*0.0009,-0.05,1.2);
+         aimOffset=dialRef.off+(x-dialRef.x)*0.016;
+         if (Math.abs(x-48)>28) aimPitch=clamp(aimPitch-(y-48)*0.0009,0.05,1.2);
+         syncThrower();
      });
      yawC.addEventListener('pointerup',()=>{ dialDrag=false; });
      function setPow(e){
@@ -1095,7 +1109,7 @@ float _in=inWater(_o.xz,_o.y);
          yawCtx.beginPath(); yawCtx.arc(48,48,33,0,TAU); yawCtx.fill(); yawCtx.stroke();
          yawCtx.strokeStyle='#ffd166'; yawCtx.lineWidth=2.5;
          yawCtx.beginPath(); yawCtx.moveTo(48,48);
-         yawCtx.lineTo(48+Math.sin(aimYaw-cam.yaw)*29,48-Math.cos(aimYaw-cam.yaw)*29);
+         yawCtx.lineTo(48+Math.sin(aimOffset)*29,48-Math.cos(aimOffset)*29);
          yawCtx.stroke();
          yawCtx.fillStyle='rgba(255,255,255,.55)'; yawCtx.font='9px ui-sans-serif';
          yawCtx.textAlign='center'; yawCtx.fillText('AIM',48,DH-4);
@@ -1113,7 +1127,7 @@ float _in=inWater(_o.xz,_o.y);
      /* ───────── loop ───────── */
      let wTime=0, acc=0, frames=0, fpsT=0, fps=0, aimA=0;
      const clock=new THREE.Clock();
-     const fdir=new THREE.Vector3();
+     const fdir=new THREE.Vector3(), camRight=new THREE.Vector3();
      select(0);
 
      function tick(){
@@ -1169,14 +1183,17 @@ float _in=inWater(_o.xz,_o.y);
 
          const tail=clamp(1-(wTime-lastThrow)/0.8,0,1);
          aimA+=((charging?1:tail*0.6)-aimA)*Math.min(1,12*dt);
-         arrow.position.set(thrower.x,THROW_H,thrower.z);
+         arrow.position.set(thrower.x,THROW_H+0.20,thrower.z);
+         arrow.scale.setScalar(1.35);
          arrow.rotation.set(0,aimYaw,0);
          arrow.rotateX(-aimPitch);
          arrow.children.forEach(o=>{ o.material.opacity=0.85*aimA; });
          barBg.material.opacity=0.5*aimA;
          barFg.material.opacity=0.9*aimA;
          barFg.scale.x=Math.max(0.002,power);
-         barFg.position.x=barBg.position.x-(1-power)*0.55;
+         camRight.setFromMatrixColumn(camera.matrix,0);
+         barBg.position.set(thrower.x,THROW_H+1.45,thrower.z);
+         barFg.position.copy(barBg.position).addScaledVector(camRight,-(1-power)*0.55);
          barBg.quaternion.copy(camera.quaternion);
          barFg.quaternion.copy(camera.quaternion);
          drawRigs();
