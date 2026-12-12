@@ -270,7 +270,7 @@ float _in=inWater(_o.xz,_o.y);
      }
      function applySway(mat,amp,lo,hi){
          mat.onBeforeCompile=sh=>{
-             sh.uniforms.uTime=uTime;
+             sh.uniforms.uTime=uTime; sh.uniforms.uWaterH=uWaterH;
              sh.vertexShader='uniform float uTime;\n'+W_GLSL+sh.vertexShader.replace('#include <begin_vertex>',
                                                                                      `#include <begin_vertex>
        ${PRE_GL}
@@ -457,8 +457,9 @@ float _in=inWater(_o.xz,_o.y);
      }
 
      /* ───────── rocks (shore rocks ignore ripples, submerged ones ride them) ───────── */
+     const ROCK_GEOS=[THREE.DodecahedronGeometry,THREE.IcosahedronGeometry,THREE.OctahedronGeometry];
      for (let s=0;s<3;s++){
-         const geo=[THREE.DodecahedronGeometry,THREE.IcosahedronGeometry,THREE.OctahedronGeometry][s](1,s===2?1:0);
+         const geo=new ROCK_GEOS[s](1,s===2?1:0);
          const p=geo.attributes.position;
          for (let i=0;i<p.count;i++)
              p.setXYZ(i,jit(p.getX(i),0.22),p.getY(i)*(0.6+unit(i)*0.35),jit(p.getZ(i),0.22));
