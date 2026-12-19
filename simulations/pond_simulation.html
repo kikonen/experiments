@@ -129,8 +129,27 @@
          return lerp(lerp(hash(xi,zi),hash(xi+1,zi),u),
                      lerp(hash(xi,zi+1),hash(xi+1,zi+1),u),v)*2-1;
      }
-     function jit(v,a){ const s=Math.sin(v*12.9898)*43758.5453; return v+((s-Math.floor(s))*2-1)*a; }
      function unit(v){ const s=Math.sin(v*3.71)*4375.31; return s-Math.floor(s); }
+     /* The platonic primitives (Dodecahedron / Icosahedron / Octahedron) are PolyhedronGeometry
+        subclasses and are NON-indexed: every corner of the solid is repeated once per incident
+        face, at the SAME position but with a DIFFERENT array index. Deform those vertices with a
+        value keyed on the index and the duplicates disagree - every shared corner pulls apart and
+        the solid turns into detached plates. That is what "the rock mesh is clearly broken" was:
+        p.getY(i)*(0.6+unit(i)*0.35). Any vertex deformation must be keyed on POSITION instead,
+        which is identical for duplicates by construction. (unit() is still fine for per-vertex
+        COLOUR jitter, which cannot split geometry.) */
+     function vhash(x,y,z){ const s=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453; return s-Math.floor(s); }
+     function roughGeo(geo,lump,squash){
+         const p=geo.attributes.position;
+         for (let i=0;i<p.count;i++){
+             const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+             const L=1+(vhash(x,y,z)-0.5)*lump;          /* radial lump: cannot open the shell */
+             const W=1+(vhash(z,x,y)-0.5)*lump*0.7;
+             p.setXYZ(i,x*L*W,y*L*squash,z*L*W);
+         }
+         geo.computeVertexNormals();
+         return geo;
+     }
 
      /* ───────── terrain ───────── */
      function pondBed(x,z){
@@ -481,11 +500,9 @@ float _in=inWater(_o.xz,_o.y);
      /* ───────── rocks (shore rocks ignore ripples, submerged ones ride them) ───────── */
      const ROCK_GEOS=[THREE.DodecahedronGeometry,THREE.IcosahedronGeometry,THREE.OctahedronGeometry];
      for (let s=0;s<3;s++){
-         const geo=new ROCK_GEOS[s](1,s===2?1:0);
-         const p=geo.attributes.position;
-         for (let i=0;i<p.count;i++)
-             p.setXYZ(i,jit(p.getX(i),0.22),p.getY(i)*(0.6+unit(i)*0.35),jit(p.getZ(i),0.22));
-         geo.computeVertexNormals();
+         /* same defect, baked once per variant and then repeated across ~24 instances each:
+            all three primitives here are non-indexed, so all three were torn */
+         const geo=roughGeo(new ROCK_GEOS[s](1,s===2?1:0),0.46,[0.84,0.72,0.92][s]);
          const pts=scatter(24,POND_R-1.4,POND_R+14,(x,z)=>groundAt(x,z)>-0.4);
          const mat=new THREE.MeshStandardMaterial({color:0x82858a,roughness:0.92,flatShading:true});
          applyRipple(mat);
@@ -665,8 +682,10 @@ float _in=inWater(_o.xz,_o.y);
      /* ───────── fish ───────── */
      const fish=[];
      for (let i=0;i<NFISH;i++){
-         const a=rnd(0,TAU), r=rnd(1.5,POND_R-1.5);
-         fish.push({x:Math.cos(a)*r,z:Math.sin(a)*r,y:-rnd(0.5,2.0),hx:rnd(0,TAU),
+         /* spawn inside the guard band and deeper than any cruise band: no fish starts in the mud or
+            above its own surface cap, which would make the first frame's clamp snap it              */
+         const a=rnd(0,TAU), r=rnd(1.5,6.5);
+         fish.push({x:Math.cos(a)*r,z:Math.sin(a)*r,y:-rnd(0.60,1.10),hx:rnd(0,TAU),
                     spd:rnd(0.5,1.05),turn:rnd(-0.5,0.5),len:rnd(0.44,0.88),wig:rnd(0,TAU),
                     fx:0,fz:0,flee:0,air:0,pop:0,seed:i*7.13});
      }
@@ -727,21 +746,33 @@ float _in=inWater(_o.xz,_o.y);
                  f.x=nx*lim; f.z=nz*lim;
                  f.hx=Math.atan2(nz,nx)+Math.PI+rnd(-0.5,0.5);
              }
-             if (pondBed(f.x,f.z)>-0.30){
-                 f.hx+=3.6*dt; f.x-=Math.cos(f.hx)*0.5*dt; f.z-=Math.sin(f.hx)*0.5*dt;
+             /* Turn away from water too shallow for THIS fish. The cap below and the bed floor stop fitting
+                above the mud at pondBed = -0.30-0.76*len; this guard is set ~0.29 m of bed depth deeper than
+                that, which is ~1.2 m of radius further out (the bed drops only ~0.24 m per metre there), and
+                its 0.9 m/s push-back almost cancels the fastest swim speed of 1.05. So a fish can only creep
+                into the tight band - and the steady clamp below floors every fish on the bed, so at worst one
+                brushes the mud while it turns, it is never pinned under it.                            */
+             if (pondBed(f.x,f.z)>-0.60-0.78*f.len){
+                 f.hx+=3.6*dt; f.x-=Math.cos(f.hx)*0.9*dt; f.z-=Math.sin(f.hx)*0.9*dt;
              }
              if (f.air>0){ f.air-=dt; f.pop=Math.max(0,f.pop-dt*1.6); }
              else{
-                 /* cruise depth scales with the fish: a 2 m fish cannot cruise in 0.35 m
-                    of water without ploughing the bed or breaching. Floored at the bed. */
-                 const want=Math.max(-(0.55+0.55*f.len)+Math.sin(t*0.3+f.seed)*0.24,
-                                     pondBed(f.x,f.z)+0.30);
-                 f.y+=(want-f.y)*dt*0.5;
+                 /* Cruise just under the surface — the band used to sit near -1 m, which turned every
+                    fish into a shadow over the mud. Two caps keep it readable without breaching: the
+                    whole body stays under the waterline (half = cone radius * len) with 0.20 m of spare
+                    headroom, and it is never driven below the bed. Big fish sit deeper and need deeper
+                    water, because their bodies are taller - which means the cap and the floor can collide
+                    where the pond is shallow. Hence the guard above (turned away well before that depth) and
+                    a floor measured from the bed here rather than from one constant depth for the shoal.  */
+                 const half=0.38*f.len, hi=-(half+0.20);
+                 const want=Math.min(Math.max(-(0.34+0.40*f.len)+Math.sin(t*0.3+f.seed)*0.18,
+                                              pondBed(f.x,f.z)+half+0.10), hi);
+                 f.y+=(want-f.y)*dt*0.9;
                  if (Math.random()<0.0018+f.flee*0.01) f.pop=1;
                  if (f.pop>0){
                      f.y=Math.min(0.02,f.y+dt*0.9);
                      if (f.y>=0.015&&Math.random()<0.4){ f.air=0.7; f.pop=0; tapWater(f.x,f.z,-0.05,0.42); }
-                 } else f.y=clamp(f.y,-2.10,-0.30);
+                 } else f.y=Math.min(hi,Math.max(f.y,pondBed(f.x,f.z)+half+0.05));
              }
              if (f.y>0.02) f.y=0.02;
              f.wig+=dt*(5+f.flee*8);
@@ -804,10 +835,9 @@ float _in=inWater(_o.xz,_o.y);
                  e.position.set(sx*S*0.26,S*1.08,S*1.2); g.add(e);
              }
          } else if (it.id==='rock'){
-             const gg=new THREE.DodecahedronGeometry(S,0), p=gg.attributes.position;
-             for (let i=0;i<p.count;i++)
-                 p.setXYZ(i,jit(p.getX(i),0.2),p.getY(i)*(0.6+unit(i)*0.35),jit(p.getZ(i),0.2));
-             gg.computeVertexNormals();
+             /* dodecahedron detail 0 = 108 verts / 20 corners, so index-keyed noise used to tear it
+                into 12 loose pentagons; roughGeo lumps it radially off position instead */
+             const gg=roughGeo(new THREE.DodecahedronGeometry(S,0),0.34,0.78);
              g.add(new THREE.Mesh(gg,new THREE.MeshStandardMaterial({color:0x83868b,roughness:0.95,flatShading:true})));
          } else if (it.id==='log'){
              const gg=new THREE.CylinderGeometry(S*0.62,S*0.7,S*3.4,7); gg.rotateZ(Math.PI/2);
@@ -833,18 +863,28 @@ float _in=inWater(_o.xz,_o.y);
                  g.add(t);
              }
          } else {
+             /* Anchor: two orientation errors. TorusGeometry builds its ring in the XY plane starting
+                at angle 0, so the arc=Math.PI crown swept 0 -> 180 deg and bowed UP into the shank
+                instead of hanging down to the flukes - the 180 deg you spotted. rotation.z=PI puts it
+                on the lower half. The stock also ran along X, the same axis the arms span, so it was
+                redundant; a stock exists to sit ACROSS the arms' plane, so it now runs along Z. */
              const m=new THREE.MeshStandardMaterial({color:it.col,roughness:0.55,metalness:0.7,flatShading:true});
-             const sh=new THREE.Mesh(new THREE.CylinderGeometry(S*0.22,S*0.22,S*1.9,6),m);
-             sh.position.y=S*0.55; g.add(sh);
+             const sh=new THREE.Mesh(new THREE.CylinderGeometry(S*0.22,S*0.22,S*2.6,6),m);
+             sh.position.y=S*0.25; g.add(sh);                    /* long enough to reach the crown */
              const rg=new THREE.Mesh(new THREE.TorusGeometry(S*0.34,S*0.1,5,12),m);
-             rg.position.y=S*1.6; g.add(rg);
-             const st=new THREE.Mesh(new THREE.BoxGeometry(S*1.5,S*0.24,S*0.24),m);
-             st.position.y=S*1.25; g.add(st);
+             rg.position.y=S*1.75; g.add(rg);                    /* ring in the arms' plane */
+             const st=new THREE.Mesh(new THREE.BoxGeometry(S*0.24,S*0.24,S*1.5),m);
+             st.position.y=S*1.42; g.add(st);                    /* stock across, not along */
              const cr=new THREE.Mesh(new THREE.TorusGeometry(S*0.8,S*0.12,5,12,Math.PI),m);
-             cr.position.y=-S*0.35; g.add(cr);
+             cr.position.y=-S*0.35; cr.rotation.z=Math.PI; g.add(cr);
+             const fg=new THREE.CylinderGeometry(S*0.12,S*0.42,S*0.86,4);   /* tapered blade */
+             fg.rotateY(Math.PI/4);                                 /* flat side faces out */
              for (const sx of [-1,1]){
-                 const f=new THREE.Mesh(new THREE.BoxGeometry(S*0.34,S*0.9,S*0.1),m);
-                 f.position.set(sx*S*0.8,-S*0.75,0); f.rotation.z=sx*0.35; g.add(f);
+                 const f=new THREE.Mesh(fg,m);
+                 f.scale.z=0.4;                                   /* flattened into a palm */
+                 f.position.set(sx*S*0.82,-S*0.72,0);
+                 f.rotation.z=sx*0.30;                            /* leans down and outward */
+                 g.add(f);
              }
          }
          return g;
@@ -1228,9 +1268,13 @@ float _in=inWater(_o.xz,_o.y);
              dummy.scale.setScalar(f.len);
              dummy.updateMatrix();
              fishMesh.setMatrixAt(i,dummy.matrix);
-             /* fin breaks the surface only while the fish is actually at it */
+             /* ConeGeometry's origin is at its CENTRE, so the 0.34*len-tall fin spans anchor +-0.17*len:
+                anchored at +0.42*len its base is buried in the back (body top = 0.38*len) and its tip rises
+                0.21*len clear of the fish, which is what a dorsal fin should do. Testing the ANCHOR against 0
+                means the fin only stands up once the fish is actually at the surface; collapsed fins stay at
+                the fish's own height instead of floating as a sliver at +0.05.                        */
              const finTop=f.y+f.len*0.42, up=finTop>0.0;
-             dummy.position.set(f.x,Math.max(finTop,0.05),f.z);
+             dummy.position.set(f.x,finTop,f.z);
              dummy.quaternion.identity();
              dummy.scale.set(f.len*0.9,up?f.len*1.0:0.0001,f.len*0.9);
              dummy.updateMatrix();
