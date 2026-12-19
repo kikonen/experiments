@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Buffer Full of Night — SVG dance</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header>
+      <h1>Buffer Full of Night</h1>
+      <p class="sub">animated svg · 100 bpm · layers in separate svg files · motion is pure SMIL, js only loads parts and drives the controls · serve over http (e.g. python -m http.server)</p>
+    </header>
+
+    <div id="stage">
+      <svg id="dance" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"
+           role="img" aria-label="stick figure dancing under a disco ball">
+        <defs>
+          <radialGradient id="bg" cx="50%" cy="30%" r="80%">
+            <stop offset="0%" stop-color="#241a3d"/><stop offset="100%" stop-color="#0a0814"/>
+          </radialGradient>
+          <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+            <feGaussianBlur stdDeviation="3.5" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <clipPath id="ballClip"><circle cx="200" cy="58" r="22"/></clipPath>
+        </defs>
+
+        <!-- filled by dance.js from the part files, in order -->
+        <g data-src="background.svg"></g>
+        <g data-src="lights.svg"></g>
+        <g data-src="dancer.svg"></g>
+      </svg>
+    </div>
+
+    <footer>
+      <button id="toggle">pause</button>
+      <button id="restart">restart</button>
+      <button id="slower">−</button>
+      <span id="speed">1.00×</span>
+      <button id="faster">+</button>
+      <button id="full">fullscreen</button>
+      <span class="hint"><kbd>space</kbd> pause · <kbd>r</kbd> restart · <kbd>+</kbd>/<kbd>-</kbd> speed · <kbd>f</kbd> fullscreen</span>
+    </footer>
+
+    <script src="dance.js"></script>
+  </body>
+</html>
