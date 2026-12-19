@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <!-- shadow plus the 8-beat dancing figure; uses #glow from the shell defs -->
+  <ellipse cx="200" cy="302" rx="42" ry="8" fill="#000" opacity="0.45">
+    <animate attributeName="rx" values="42;30;42" dur="0.6s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <g transform="translate(200,300)">
+    <g>
+      <!-- side-to-side step over the 8-beat routine -->
+      <animateTransform attributeName="transform" type="translate"
+                        values="-18 0; -26 0; -18 0; 18 0; 26 0; 18 0; 0 0; 0 0; -18 0"
+                        keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                        calcMode="spline"
+                        keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                        dur="4.8s" repeatCount="indefinite"/>
+      <g>
+        <!-- per-beat bounce -->
+        <animateTransform attributeName="transform" type="translate"
+                          values="0 0; 0 -12; 0 0" keyTimes="0;0.5;1" calcMode="spline"
+                          keySplines="0.3 0 0.7 1;0.3 0 0.7 1" dur="0.6s" repeatCount="indefinite"/>
+        <g>
+          <!-- fake spin: two scaleX flips around the body axis, beats 7-8 -->
+          <animateTransform attributeName="transform" type="scale"
+                            values="1 1; 1 1; -1 1; 1 1; 1 1"
+                            keyTimes="0;0.7;0.82;0.94;1" calcMode="spline"
+                            keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1"
+                            dur="4.8s" repeatCount="indefinite"/>
+
+          <g filter="url(#glow)" stroke="#ffd166" stroke-linecap="round" stroke-linejoin="round" fill="none">
+
+            <!-- left leg: thigh swings at the hip, shin folds at the knee -->
+            <g stroke-width="7">
+              <animateTransform attributeName="transform" type="rotate"
+                                values="8 -6 -70;8 -6 -70;16 -6 -70;-14 -6 -70;-24 -6 -70;-6 -6 -70;4 -6 -70;-4 -6 -70;8 -6 -70"
+                                keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                calcMode="spline"
+                                keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                dur="4.8s" repeatCount="indefinite"/>
+              <polyline points="-6,-70 -8,-38"/>
+              <g>
+                <animateTransform attributeName="transform" type="rotate"
+                                  values="-10 -8 -38;-10 -8 -38;-18 -8 -38;-12 -8 -38;-20 -8 -38;-6 -8 -38;-8 -8 -38;-8 -8 -38;-10 -8 -38"
+                                  keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                  calcMode="spline"
+                                  keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                  dur="4.8s" repeatCount="indefinite"/>
+                <polyline points="-8,-38 -9,-6"/>
+                <polyline points="-9,-6 -19,-4"/>
+              </g>
+            </g>
+
+            <!-- right leg -->
+            <g stroke-width="7">
+              <animateTransform attributeName="transform" type="rotate"
+                                values="-8 6 -70;-20 6 -70;-8 6 -70;14 6 -70;24 6 -70;10 6 -70;-4 6 -70;4 6 -70;-8 6 -70"
+                                keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                calcMode="spline"
+                                keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                dur="4.8s" repeatCount="indefinite"/>
+              <polyline points="6,-70 8,-38"/>
+              <g>
+                <animateTransform attributeName="transform" type="rotate"
+                                  values="10 8 -38;18 8 -38;8 8 -38;12 8 -38;20 8 -38;6 8 -38;8 8 -38;8 8 -38;10 8 -38"
+                                  keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                  calcMode="spline"
+                                  keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                  dur="4.8s" repeatCount="indefinite"/>
+                <polyline points="8,-38 9,-6"/>
+                <polyline points="9,-6 19,-4"/>
+              </g>
+            </g>
+
+            <!-- torso sways at the hips; arms and head ride along -->
+            <g>
+              <animateTransform attributeName="transform" type="rotate"
+                                values="4 0 -70;-3 0 -70;4 0 -70;-4 0 -70;3 0 -70;0 0 -70;0 0 -70;0 0 -70;4 0 -70"
+                                keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                calcMode="spline"
+                                keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                dur="4.8s" repeatCount="indefinite"/>
+
+              <line x1="0" y1="-70" x2="0" y2="-122" stroke-width="9"/>
+
+              <!-- left arm: upper arm at the shoulder, forearm at the elbow -->
+              <g stroke-width="7">
+                <animateTransform attributeName="transform" type="rotate"
+                                  values="30 -4 -118;25 -4 -118;20 -4 -118;145 -4 -118;160 -4 -118;120 -4 -118;90 -4 -118;90 -4 -118;30 -4 -118"
+                                  keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                  calcMode="spline"
+                                  keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                  dur="4.8s" repeatCount="indefinite"/>
+                <polyline points="-4,-118 -4,-92"/>
+                <g>
+                  <animateTransform attributeName="transform" type="rotate"
+                                    values="40 -4 -92;35 -4 -92;30 -4 -92;45 -4 -92;25 -4 -92;30 -4 -92;10 -4 -92;10 -4 -92;40 -4 -92"
+                                    keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                    calcMode="spline"
+                                    keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                    dur="4.8s" repeatCount="indefinite"/>
+                  <polyline points="-4,-92 -4,-68"/>
+                </g>
+              </g>
+
+              <!-- right arm -->
+              <g stroke-width="7">
+                <animateTransform attributeName="transform" type="rotate"
+                                  values="-30 4 -118;-145 4 -118;-150 4 -118;-20 4 -118;-160 4 -118;-120 4 -118;-90 4 -118;-90 4 -118;-30 4 -118"
+                                  keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                  calcMode="spline"
+                                  keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                  dur="4.8s" repeatCount="indefinite"/>
+                <polyline points="4,-118 4,-92"/>
+                <g>
+                  <animateTransform attributeName="transform" type="rotate"
+                                    values="-40 4 -92;-35 4 -92;-30 4 -92;-45 4 -92;-25 4 -92;-30 4 -92;-10 4 -92;-10 4 -92;-40 4 -92"
+                                    keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                    calcMode="spline"
+                                    keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                    dur="4.8s" repeatCount="indefinite"/>
+                  <polyline points="4,-92 4,-68"/>
+                </g>
+              </g>
+
+              <!-- head with bob and sunglasses -->
+              <g>
+                <animateTransform attributeName="transform" type="rotate"
+                                  values="-8 0 -128;6 0 -128;-8 0 -128;8 0 -128;-6 0 -128;0 0 -128;0 0 -128;0 0 -128;-8 0 -128"
+                                  keyTimes="0;0.125;0.25;0.375;0.5;0.625;0.75;0.875;1"
+                                  calcMode="spline"
+                                  keySplines="0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1;0.3 0 0.7 1"
+                                  dur="4.8s" repeatCount="indefinite"/>
+                <circle cx="0" cy="-140" r="13" fill="#ffd166" stroke="none"/>
+                <rect x="-10" y="-147" width="20" height="6" rx="2" fill="#241a3d" stroke="none"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <!-- back wall, floor, equalizer wall and the per-beat wash; uses #bg from the shell defs -->
+  <rect width="400" height="400" fill="url(#bg)"/>
+
+  <rect x="0" y="300" width="400" height="100" fill="#120f22"/>
+
+  <!-- equalizer wall -->
+  <g>
+    <rect x="30" y="286" width="12" height="14" fill="#31265c">
+      <animate attributeName="height" values="14;70;26;90;34;60;14" dur="1.2s" begin="0s"    repeatCount="indefinite"/>
+      <animate attributeName="y"      values="286;230;274;210;266;240;286" dur="1.2s" begin="0s"    repeatCount="indefinite"/>
+    </rect>
+    <rect x="72" y="260" width="12" height="40" fill="#3d2f6e">
+      <animate attributeName="height" values="40;100;20;60;96;30;40" dur="1.2s" begin="-0.3s"  repeatCount="indefinite"/>
+      <animate attributeName="y"      values="260;200;280;240;204;270;260" dur="1.2s" begin="-0.3s"  repeatCount="indefinite"/>
+    </rect>
+    <rect x="114" y="280" width="12" height="20" fill="#31265c">
+      <animate attributeName="height" values="20;50;90;30;70;110;20" dur="1.2s" begin="-0.6s"  repeatCount="indefinite"/>
+      <animate attributeName="y"      values="280;250;210;270;230;190;280" dur="1.2s" begin="-0.6s"  repeatCount="indefinite"/>
+    </rect>
+    <rect x="156" y="240" width="12" height="60" fill="#3d2f6e">
+      <animate attributeName="height" values="60;24;80;110;40;90;60" dur="1.2s" begin="-0.15s" repeatCount="indefinite"/>
+      <animate attributeName="y"      values="240;276;220;190;260;210;240" dur="1.2s" begin="-0.15s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="198" y="210" width="12" height="90" fill="#31265c">
+      <animate attributeName="height" values="90;36;64;20;100;48;90" dur="1.2s" begin="-0.45s" repeatCount="indefinite"/>
+      <animate attributeName="y"      values="210;264;236;280;200;252;210" dur="1.2s" begin="-0.45s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="240" y="270" width="12" height="30" fill="#3d2f6e">
+      <animate attributeName="height" values="30;84;44;96;24;70;30" dur="1.2s" begin="-0.75s" repeatCount="indefinite"/>
+      <animate attributeName="y"      values="270;216;256;204;276;230;270" dur="1.2s" begin="-0.75s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="282" y="230" width="12" height="70" fill="#31265c">
+      <animate attributeName="height" values="70;28;96;50;80;36;70" dur="1.2s" begin="-0.2s"  repeatCount="indefinite"/>
+      <animate attributeName="y"      values="230;272;204;250;220;264;230" dur="1.2s" begin="-0.2s"  repeatCount="indefinite"/>
+    </rect>
+    <rect x="324" y="256" width="12" height="44" fill="#3d2f6e">
+      <animate attributeName="height" values="44;92;30;70;18;86;44" dur="1.2s" begin="-0.55s" repeatCount="indefinite"/>
+      <animate attributeName="y"      values="256;208;270;230;282;214;256" dur="1.2s" begin="-0.55s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- beat wash: whole scene pulses on every beat -->
+  <rect width="400" height="400" fill="#8f7bff" opacity="0">
+    <animate attributeName="opacity" values="0;0.05;0" dur="0.6s" repeatCount="indefinite"/>
+  </rect>
+</svg>
