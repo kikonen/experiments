@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Serve the repo root over HTTP: the index.html launch pad plus every
+# experiment under it. Foreground server - Ctrl-C stops it.
+#
+#   bin/serve          http://localhost:8000/
+#   bin/serve 9000     serve on another port
+
+PORT="${1:-8000}"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+PY=""
+for cand in python python3; do
+    if command -v "$cand" >/dev/null 2>&1; then
+        PY="$cand"
+        break
+    fi
+done
+[ -n "$PY" ] || { echo "bin/serve: no python on PATH" >&2; exit 1; }
+
+echo "bin/serve: $ROOT_DIR -> http://localhost:$PORT/  (Ctrl-C to stop)"
+cd "$ROOT_DIR"
+exec "$PY" -m http.server "$PORT" --bind 127.0.0.1
