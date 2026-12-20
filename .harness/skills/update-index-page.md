@@ -44,9 +44,9 @@ must return nothing.
   gradient/accent style so the grid stays cohesive.
 - `bin/deploy` only publishes its SITE whitelist - a new top-level file or
   directory must be added to `SITE=(...)` in bin/deploy or it will not ship.
-- The site icon is `favicon.svg` + `favicon.ico` at the repo root (the KI cube
-  on the night tile); browsers that ignore SVG favicons fall back to
-  `/favicon.ico`.
+- The site icon is `favicon.svg` + `favicon.ico` at the repo root (the KI
+  cube, transparent background); browsers that ignore SVG favicons fall back
+  to `/favicon.ico`.
 - The header carries the KI productions brand mark (inline SVG pixel letters
   + cube, links to the YouTube channel) and the footer links the source repo
   and "KI productions" - keep all three when editing the layout.
