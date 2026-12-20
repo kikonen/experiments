@@ -4,8 +4,8 @@ Browser-based experiments: games, simulations, and visual studies. Every
 experiment is a self-contained HTML file (or a small folder) - no build step,
 nothing to install.
 
-**Live site:** https://www.ikari.fi/experiments/ - an index page with a card
-for every experiment.
+**Live site:** https://play.ikari.fi/ - an index page with a card for
+every experiment.
 
 ## Run locally
 
@@ -32,8 +32,9 @@ bin/deploy
 ```
 
 Publishes `index.html`, `games/` and `simulations/` to the web server,
-which serves them under the `/experiments/` subpath - that is why every
-link in `index.html` is relative. The remote target is deliberately kept
+which serves them at `https://play.ikari.fi/` - every link in `index.html`
+is relative, so the page works at any mount point. The remote target is
+deliberately kept
 out of the repo: write `host:/absolute/path` (one line) into
 `local/deploy-target` (gitignored), or set `DEPLOY_TARGET`. The remote
 directory is swapped in via a staging sibling, so a failed upload never
