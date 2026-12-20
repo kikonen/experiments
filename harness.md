@@ -92,3 +92,22 @@
   together with deleting the merged local branch (see PR Workflow above).
 - The one exception: a worktree made ONLY to inspect or run someone ELSE'S
   already-open PR is throwaway - `bin/wt-remove` it once its tests have run.
+
+## Agent Orchestration
+
+- Split large builds across parallel writer sub-agents - one owner per
+  independent piece - then have a separate reviewer agent judge the assembled
+  result. The main session keeps architecture, integration, commits and merges.
+- Visual deliverables (favicons, page styling, CSS art, preview images) must
+  pass an independent style-judge sub-agent BEFORE commit or presentation:
+  render, point a fresh-eyes agent (new context + vision) at the screenshots,
+  get a SHIP/FIX verdict, act on it, then commit. The author's own visual
+  check misses flaws their design choices biased them toward.
+- Route visual review through sub-agents: the main session's inline image
+  budget depletes over a long session; a fresh sub-agent sees the same pixels
+  reliably.
+- Use read-only explore sub-agents for investigations that would bloat the
+  main context (code reading, usage checks) - they return short findings
+  instead of file contents.
+- Sub-agents never merge PRs, deploy, or touch `master`: those stay with the
+  main session under the PR Workflow rules and the user's explicit go-ahead.
