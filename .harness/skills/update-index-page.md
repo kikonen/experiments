@@ -26,11 +26,11 @@ every experiment. Pure HTML/CSS - no build step, no JavaScript.
 
 ## Deployment
 
-The site is deployed under a SUBPATH: https://www.ikari.fi/experiments/
-(repo contents mounted at /experiments/). Keep every LOCAL url relative to
-the page - no leading-slash paths, no absolute local URLs - so page and
-cards work at any mount point. External absolute links (Google Fonts, the
-source repo, the YouTube channel) are fine.
+The site is deployed at https://play.ikari.fi/ (dedicated subdomain; it
+formerly lived under a /experiments/ subpath on www). Keep every LOCAL url
+relative to the page - no leading-slash paths, no absolute local URLs - so
+page and cards work at any mount point. External absolute links (Google
+Fonts, the source repo, the YouTube channel) are fine.
 Check: `grep -nE '(href|src|url\()="/|localhost|file://' index.html`
 must return nothing.
 
