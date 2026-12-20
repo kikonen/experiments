@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Publish the experiments site to the web server. Only the whitelist goes
+# up: index.html + games/ + simulations/ - everything else in the repo
+# (bin/, .harness/, harness.md, tmp/) stays behind. The remote directory
+# is filled through a .new sibling and then swapped, so a failed upload
+# never leaves a half-updated site and removed experiments do not linger.
+#
+#   bin/deploy          ask first, then deploy
+#   bin/deploy --yes    deploy without asking
+#
+# The remote target is deliberately kept OUT of the repo: it is read from
+# $DEPLOY_TARGET or from local/deploy-target (gitignored) - one line,
+# host:/absolute/path. The host follows ~/.ssh/config (Port 23 is set
+# there for it).
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+SITE=(index.html games simulations)
+SSH_OPTS="-o ConnectTimeout=10"
+
+TARGET="${DEPLOY_TARGET:-}"
+if [ -z "$TARGET" ] && [ -f "$ROOT_DIR/local/deploy-target" ]; then
+    TARGET="$(head -n1 "$ROOT_DIR/local/deploy-target" | tr -d '[:space:]')"
+fi
+[ -n "$TARGET" ] || {
+    echo "bin/deploy: no target - set DEPLOY_TARGET or write local/deploy-target" >&2
+    exit 1
+}
+
+remote="${TARGET%%:*}"
+rdir="${TARGET#*:}"
+rdir="${rdir%/}"
+case "$rdir" in
+    /*) ;;
+    *) echo "bin/deploy: target must be host:/absolute/path, got: $TARGET" >&2
+       exit 1 ;;
+esac
+
+for item in "${SITE[@]}"; do
+    [ -e "$item" ] || { echo "bin/deploy: missing $item in repo root" >&2; exit 1; }
+done
+size="$(du -sch "${SITE[@]}" 2>/dev/null | tail -1 | cut -f1)"
+echo ">> site: ${SITE[*]} ($size)"
+
+if [ "${1:-}" != "--yes" ]; then
+    printf 'Deploy %s to %s:%s  [y/N] ' "${SITE[*]}" "$remote" "$rdir"
+    read -r answer
+    case "$answer" in [yY]*) ;; *) echo "aborted"; exit 1 ;; esac
+fi
+
+parent="${rdir%/*}"
+echo ">> staging on $remote:$rdir.new"
+ssh $SSH_OPTS "$remote" "rm -rf '$rdir.new' && mkdir -p '$parent' '$rdir.new'"
+echo ">> uploading"
+scp $SSH_OPTS -r "${SITE[@]}" "$remote:$rdir.new/"
+echo ">> swapping into place"
+ssh $SSH_OPTS "$remote" "rm -rf '$rdir.old' \
+    && { [ ! -d '$rdir' ] || mv '$rdir' '$rdir.old'; } \
+    && mv '$rdir.new' '$rdir'"
+echo ">> done: $rdir replaced on $remote"
