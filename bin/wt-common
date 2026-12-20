@@ -12,17 +12,6 @@ WT_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # not as siblings of the repo.
 WT_WORKTREES_DIR="$WT_ROOT_DIR/.worktrees"
 
-# rbenv is often absent from a non-interactive shell's PATH (mirrors bin/rspec).
-wt_setup_ruby() {
-    export RBENV_DIR="$WT_ROOT_DIR"
-    if [ -d "$HOME/.rbenv/bin" ]; then
-        export PATH="$HOME/.rbenv/bin:$PATH"
-    fi
-    if command -v rbenv >/dev/null 2>&1; then
-        eval "$(rbenv init - bash)"
-    fi
-}
-
 wt_fetch() {
     git -C "$WT_ROOT_DIR" fetch --prune origin
 }
@@ -112,11 +101,3 @@ wt_seed() {
     fi
 }
 
-# Make the main Gemfile's gems available in the worktree. Usually a fast no-op
-# when the shared rbenv gemset already satisfies the committed lock.
-wt_bundle() {
-    local path="$1"
-    if ! ( cd "$path" && bundle check >/dev/null 2>&1 ); then
-        ( cd "$path" && bundle install )
-    fi
-}

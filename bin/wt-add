@@ -4,8 +4,8 @@ set -euo pipefail
 
 # Create a git worktree for a PR (by number), an existing branch, or a NEW
 # branch (created off the default base when it does not exist yet), seed it with
-# the gitignored setup it would not inherit, and make its gems available. The
-# worktree goes under .worktrees/ inside the repo root, named for the branch.
+# the gitignored setup it would not inherit. The worktree goes under
+# .worktrees/ inside the repo root, named for the branch.
 #
 #   bin/wt-add 640                  -> .worktrees/pr-640    (PR #640's head branch)
 #   bin/wt-add fix/foo              -> .worktrees/fix-foo   (existing or new branch)
@@ -26,7 +26,6 @@ if [ -z "$target" ]; then
     exit 2
 fi
 
-wt_setup_ruby
 wt_fetch
 
 # Resolve the target to a branch name (a PR number maps to its head branch).
@@ -83,7 +82,5 @@ else
 fi
 
 wt_seed "$path"
-wt_bundle "$path"
 
 echo "worktree ready: $path (branch $branch)"
-echo "run the suite with: cd '$path' && bin/rspec"
