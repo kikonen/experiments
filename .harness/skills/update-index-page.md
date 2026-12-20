@@ -43,5 +43,6 @@ must return nothing.
   gradient/accent style so the grid stays cohesive.
 - `bin/deploy` only publishes its SITE whitelist - a new top-level directory
   must be added to `SITE=(...)` in bin/deploy or it will not ship.
-- The footer links the source repo and the YouTube channel - keep those
-  references when editing the layout.
+- The header carries the KI productions brand mark (inline SVG pixel letters
+  + cube, links to the YouTube channel) and the footer links the source repo
+  and "KI productions" - keep all three when editing the layout.
