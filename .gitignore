@@ -5,6 +5,7 @@
 tmp/**
 !tmp/.gitkeep
 local/**
+.worktrees/
 *_copy.rb
 
 .harness/*
