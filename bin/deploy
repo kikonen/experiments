@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # Publish the experiments site to the web server. Only the whitelist goes
-# up: index.html + games/ + simulations/ - everything else in the repo
+# up: index.html + favicon files + games/ + simulations/ - everything else in the repo
 # (bin/, .harness/, harness.md, tmp/) stays behind. The remote directory
 # is filled through a .new sibling and then swapped, so a failed upload
 # never leaves a half-updated site and removed experiments do not linger.
@@ -19,7 +19,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-SITE=(index.html games simulations)
+SITE=(index.html favicon.svg favicon.ico games simulations)
 SSH_OPTS="-o ConnectTimeout=10"
 
 TARGET="${DEPLOY_TARGET:-}"

@@ -20,7 +20,8 @@ every experiment. Pure HTML/CSS - no build step, no JavaScript.
      `headless-visual-verification`).
 4. Commit on the branch that carries the page and push - the open PR updates
    itself. Repo PR workflow applies: never commit straight to master.
-5. Publish: `bin/deploy` (whitelist: index.html + games/ + simulations/;
+5. Publish: `bin/deploy` (whitelist: index.html + favicon.svg + favicon.ico
+   + games/ + simulations/;
    remote target from `local/deploy-target` or `DEPLOY_TARGET` - kept out of
    the repo on purpose; ssh port 23 via config; password prompt).
 
@@ -41,8 +42,11 @@ must return nothing.
 - Any new animation goes behind a `prefers-reduced-motion` media query.
 - Cards without a real preview PNG use CSS art; keep new art in the same
   gradient/accent style so the grid stays cohesive.
-- `bin/deploy` only publishes its SITE whitelist - a new top-level directory
-  must be added to `SITE=(...)` in bin/deploy or it will not ship.
+- `bin/deploy` only publishes its SITE whitelist - a new top-level file or
+  directory must be added to `SITE=(...)` in bin/deploy or it will not ship.
+- The site icon is `favicon.svg` + `favicon.ico` at the repo root (the KI cube
+  on the night tile); browsers that ignore SVG favicons fall back to
+  `/favicon.ico`.
 - The header carries the KI productions brand mark (inline SVG pixel letters
   + cube, links to the YouTube channel) and the footer links the source repo
   and "KI productions" - keep all three when editing the layout.
