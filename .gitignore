@@ -8,3 +8,6 @@ local/**
 *_copy.rb
 
 .harness
+
+.edge-shot
+__pycache__
