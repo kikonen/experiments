@@ -7,6 +7,7 @@
 //         { type: 'lap', car, lap }       car index completed a lap
 //         { type: 'finish', car, time }   car index finished the race
 // state.lapTimes[i] holds per-lap seconds for car i (best-lap stats).
+import { elevAt } from '../track/tilemap.js';
 
 const CP_RADIUS = 8; // meters, per architecture.md
 
@@ -15,6 +16,7 @@ export function createRace(track, opts = {}) {
     const cps = track.checkpoints.map((c) => ({
         x: c.x * track.tileSize,
         z: c.y * track.tileSize,
+        h: c.h || 0,
     }));
     const last = cps.length - 1;
     const r2 = CP_RADIUS * CP_RADIUS;
@@ -75,6 +77,11 @@ export function createRace(track, opts = {}) {
                 const dx = c.car.v.x - cp.x;
                 const dz = c.car.v.z - cp.z;
                 if (dx * dx + dz * dz > r2) continue;
+                // Layer gate: a car below a deck checkpoint (crossing) does
+                // not capture it — plan-view overlap must not skip laps.
+                if (Math.abs(elevAt(track, c.car.v.x, c.car.v.z) - cp.h) >= 3) {
+                    continue;
+                }
                 ev.push({ type: 'cp', car: i, cp: c.cp });
                 c.cp++;
                 if (c.cp <= last) continue;

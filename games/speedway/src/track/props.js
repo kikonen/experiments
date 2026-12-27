@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { elevAt } from './tilemap.js';
 
 export const SCENERY = {
     10: 'houseA', 11: 'houseB', 12: 'houseC',
@@ -170,7 +171,9 @@ export function buildScenery(track) {
             plist = [['pole', part(0, 1.3, 0)]];
         }
 
-        _dummy.position.set(p.x * ts, 0, p.y * ts);
+        // Props ride their cell's elevation (flags/gates on the deck wave
+        // at deck height); elevAt is 0 on tracks without an elev layer.
+        _dummy.position.set(p.x * ts, elevAt(track, p.x * ts, p.y * ts), p.y * ts);
         _dummy.rotation.set(0, p.rot + spin, 0);
         _dummy.scale.setScalar(scale);
         _dummy.updateMatrix();
