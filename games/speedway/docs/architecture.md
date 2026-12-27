@@ -1,0 +1,205 @@
+# Speedway — architecture & module contracts
+
+Static page, no build step: ES modules, three.js via importmap (0.169.0,
+same as `simulations/dance3d`). Factory style `create*()`, 4-space indent,
+single quotes, small functions. Every JS file must pass `node --check`.
+
+## Coordinates & units
+
+- World plane is x/z (three.js, y up). Tile (col, row) maps to world
+  `(col * tileSize, 0, row * tileSize)`.
+- Units: meters, seconds. `heading`: radians, 0 = +x, increases toward +z.
+- Camera: top-down chase view, above and behind the car ("2D-ish viewpoint,
+  3D graphics").
+
+## File map & owners
+
+| file | owner |
+| --- | --- |
+| `index.html`, `style.css` | W1 shell |
+| `src/main.js`, `src/screens.js`, `src/options.js` | W1 shell |
+| `src/config.js` | main session (read-only for writers) |
+| `src/game.js` | main session (placeholder now, wired at integration) |
+| `src/track/tilemap.js`, `tiles.js`, `build.js`, `track1.json` | W2 track |
+| `src/car/vehicle.js`, `controls.js`, `damage.js`, `mesh.js` | W3 car |
+| `src/race/race.js`, `hud.js` | M2 (integration) |
+| `src/ai/driver.js` | M2 (integration) |
+| `src/audio/music.js`, `sfx.js` | W4 audio |
+| `src/fx/particles.js` | M2 (integration) |
+
+## Track data — `track/track1.json`
+
+```json
+{
+  "name": "Sandpit Ring",
+  "tileSize": 8,
+  "cols": 48,
+  "rows": 36,
+  "tiles": [0, 1, 1, 0],
+  "props": [{ "tile": 7, "x": 12, "y": 30, "rot": 0.5 }],
+  "start": { "x": 24, "y": 33, "heading": -1.5708 },
+  "checkpoints": [{ "x": 24, "y": 30 }, { "x": 30, "y": 12 }],
+  "laps": 3
+}
+```
+
+- `tiles`: row-major tile ids, exactly `cols * rows` entries.
+- `props` / `start` / `checkpoints` coordinates are in TILE units
+  (may be fractional); world meters = tile * tileSize.
+- `checkpoints`: ordered waypoints (~8 m radius), last one is the finish
+  line; the car must pass them in order for a lap to count.
+- Tile ids (see `tiles.js`): 0 grass, 1 road, 2 dirt, 3 sand, 4 water
+  (solid), 5 rock (solid), 6+ reserved for props (tree, rock, gate, …).
+
+## Contracts
+
+### `track/tilemap.js` (W2)
+
+```js
+loadTrack(json) -> Track          // validate shape, throws Error on bad input
+tileAt(track, wx, wz) -> id       // world meters -> tile id (out of bounds = 5)
+solidAt(track, wx, wz) -> bool
+gripAt(track, wx, wz) -> number   // 0..1 surface grip
+```
+
+### `track/tiles.js` (W2)
+
+```js
+TILE = { GRASS: 0, ROAD: 1, DIRT: 2, SAND: 3, WATER: 4, ROCK: 5 }
+TILE_DEFS = { 0: { name, grip }, ... }   // solid: true for water/rock
+createTileTextures() -> { [id]: THREE.Texture }
+```
+
+Textures: 128 px seamless (tileable) canvas-generated; draw with wrap-around
+so edges match.
+
+### `track/build.js` (W2)
+
+```js
+buildTrack(track) -> { group, dispose() }
+```
+
+Instanced meshes per tile type + props; materials `MeshLambertMaterial`
+(scene lighting belongs to `game.js`). No lights inside.
+
+### `car/vehicle.js` (W3) — pure numbers, NO three.js import
+
+```js
+createVehicle() -> V
+// V = { x, z, vx, vz, heading, steer, throttle, brake, handbrake,
+//       speed, slip, rpm, damage: 0 }
+stepVehicle(v, ctrl, dt, grip)
+// ctrl = { steer: -1..1, throttle: 0..1, brake: 0..1, handbrake: bool }
+// force-based bicycle model: engine along heading, lateral friction scaled
+// by surface grip, drag, handbrake reduces lateral grip (drift). Mutates v.
+wallHit(v, nx, nz, impactSpeed) -> void
+// reflect + damp velocity about the collision normal (nx, nz); the caller
+// reports severity to damage.js. vehicle.js owns kinematics only — the
+// damage meter lives in damage.js (v.damage is a convenience mirror).
+```
+
+### `car/controls.js` (W3)
+
+```js
+createControls() -> { ctrl, update(dt), dispose() }
+// keyboard: arrows/WASD drive, space handbrake; ctrl is mutated in place
+```
+
+### `car/damage.js` (W3)
+
+```js
+createDamage() -> D
+// D.state = { value: 0..1, smoke: 0..1, burned: bool }
+// D.hit(severity)  — severity 0..1 (from impact speed / CONFIG.physics)
+// D.step(dt, v)    — smoke rises with value; burned when value >= 1;
+//                    keeps v.damage mirrored. burned cars get no engine
+//                    power (game.js enforces via wiring).
+```
+
+### `car/mesh.js` (W3)
+
+```js
+createCarMesh(color) -> { group, setPose(v, dstate, dt), setBurn(level), dispose() }
+```
+
+Sculpted low-poly rally car from BufferGeometry (extruded/beveled body
+profile, cabin, 4 wheels, spoiler, rally light bar) — not a stack of plain
+primitives. `setPose` applies position/heading from `V`, wheel spin (uses
+`dt`) + front-wheel steer, body roll/pitch from slip and acceleration.
+
+### `audio/music.js` (W4)
+
+```js
+createMusic({ bpm }) -> { start(), stop(), setVolume(v), get playing() }
+```
+
+Lookahead scheduler like `simulations/dance3d/music3d.js`; upbeat rally
+loop (~132 bpm), lazy AudioContext (starts only after a user gesture).
+
+### `audio/sfx.js` (W4)
+
+```js
+createSfx() -> {
+  resume(), setVolume(v),
+  engine(rpm01, throttle), engineOff(), skid(amount), impact(severity),
+  burn(), beep(freq, dur), countdown(n), finish(won)
+}
+```
+
+All sounds lazy; `resume()` on first user gesture. Engine: looping
+oscillator/noise whose pitch/gain follow rpm and throttle; `engineOff()`
+fades it out. `skid(amount)` is called every frame while drifting and sets
+the gain of a persistent noise channel (it does not trigger one-shot
+bursts).
+
+### `screens.js` / `options.js` / `main.js` / `index.html` (W1)
+
+```js
+// options.js
+DEFAULTS = { laps: 3, difficulty: 1, music: 0.7, sfx: 0.8, carColor: '#d23c2a' }
+load() -> opts            // merged with DEFAULTS, localStorage 'speedway.opts'
+save(opts)
+
+// screens.js
+mountScreens(hooks) -> api
+// hooks: { onStart(opts), onRestart(), onQuit() }
+// api: { show('title'|'options'|'race'|'finish'),
+//        setHud({ lap, laps, speed, damage, pos, of }),
+//        setCountdown(text|null), showFinish({ won, time }), options }
+
+// main.js — boot + state machine title -> race -> finish. The RAF and
+// fixed-step loop live in game.js; main.js only calls:
+// createGame({ canvas, options }) -> { startRace(opts), stop(), dispose() }
+// window.__speedwayBooted = true; boot-failure overlay fallback (dance3d)
+```
+
+`index.html`: importmap (three), canvas, overlay root, boot fallback timer,
+`<script type="module" src="src/main.js">`.
+
+### `src/game.js` (main session)
+
+```js
+createGame({ canvas, options }) -> { startRace(opts), stop(), dispose() }
+```
+
+Owns renderer/scene/lights/camera, the RAF + fixed-step update (1/120 s
+substeps, frame dt clamped to 50 ms) and the wiring input -> vehicle/ai ->
+race -> mesh -> fx -> hud -> audio. Currently a placeholder; rewritten at
+integration once wave 1 modules exist.
+
+### `src/config.js` (main session, read-only)
+
+Single source of tunables: physics, damage, AI difficulties, camera, audio.
+Writers read it, never edit it; propose changes in the report instead.
+
+## Rules for writers
+
+1. Touch only your own files. Never edit `config.js`, `game.js`, other
+   owners' files, or the docs.
+2. Implement the contract exactly; if it looks wrong, note it in the report
+   instead of unilaterally changing it.
+3. No npm, no build step, no network at runtime except the three.js CDN.
+4. Verify with `node --check <file>` (bare `three` imports will not resolve
+   in node — that is expected; syntax only).
+5. Do not commit, do not run git write commands, do not touch the main
+   checkout (work only under `.worktrees/speedway/`).
