@@ -1,0 +1,43 @@
+# Speedway — plan
+
+Rally 2D: C64-style top-down rally racing, playable in the browser.
+Spec: `docs/spec.md` · contracts: `docs/architecture.md` · tracking: GitHub
+issues, label `speedway`.
+
+## Milestones
+
+- **M0 scaffold** — layout, config, contracts, placeholder `game.js`.
+  done 2026-12-27
+- **M1 parallel build (wave 1)** — four file-disjoint writers:
+  app shell + screens (W1) · track system (W2) · car physics + mesh (W3) ·
+  audio (W4)
+- **M2 integration (wave 2)** — `game.js` wiring, race logic + HUD, AI
+  driver, particles; headless Chrome smoke test
+- **M3 content + polish** — track tuning, car mesh polish, index card,
+  independent style-judge pass (SHIP/FIX before commit)
+- **M4 PR** — pr-review skill, open PR, user tests, rebase merge
+
+## Division
+
+Writers own their module group (file map in `docs/architecture.md`); the main
+session owns `config.js`, `game.js`, integration, commits, PR and merges.
+One owner per file.
+
+## Decisions
+
+- No Svelte — repo convention is buildless static pages; the spec allows it
+  only "if needed", and a game loop does not need it.
+- three.js 0.169 from CDN importmap, same as `simulations/dance3d`.
+- Physics: custom force-based vehicle model (slip, drift, handbrake) instead
+  of a rigid-body engine — deterministic, tunable, C64 spirit.
+- Track = JSON tilemap, data separate from rendering → level-editor ready.
+- Car mesh: sculpted procedural BufferGeometry first; optional Blender GLTF
+  upgrade later with a single owner (the Blender instance is shared).
+- Audio: procedural Web Audio with a lookahead scheduler
+  (precedent: `simulations/dance3d/music3d.js`).
+
+## Status log
+
+- 2026-12-27 — M0 done: worktree `.worktrees/speedway` (branch `speedway`),
+  spec + plan + architecture + `config.js` + placeholder `game.js` committed;
+  wave 1 writers launched; issues created.
