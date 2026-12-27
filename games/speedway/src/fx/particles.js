@@ -43,11 +43,12 @@ function makePool(texture, blending, size) {
 }
 
 // Plain-JS per-particle state, one slot per pool index.
-function makeState() {
+function makeState(position, color) {
     const arr = () => new Array(POOL).fill(0);
     return {
         x: arr(), y: arr(), z: arr(), vx: arr(), vy: arr(), vz: arr(),
         life: arr(), maxLife: arr(), grav: arr(), kind: arr(), head: 0,
+        position, color,
     };
 }
 
@@ -79,8 +80,8 @@ export function createParticles() {
     const glowPool = makePool(glowTex, THREE.AdditiveBlending, 0.35);
     group.add(smokePool.points, glowPool.points);
 
-    const ss = makeState();
-    const gs = makeState();
+    const ss = makeState(smokePool.position, smokePool.color);
+    const gs = makeState(glowPool.position, glowPool.color);
 
     const smokeSources = new Map(); // 0.5 m cell key -> {x, z, level, acc}
     const fires = [];               // {x, z} while burning

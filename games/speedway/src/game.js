@@ -55,6 +55,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let fx = null;
     let drivers = [];
     let cars = [];
+    let autoDriver = null;
 
     let raf = 0;
     let running = false;
@@ -104,6 +105,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         }
         drivers = [];
         cars = [];
+        autoDriver = null;
         goTimer = 0;
     }
 
@@ -141,6 +143,11 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 }),
             });
             cars.push({ v: aiV, isAI: true });
+        }
+
+        // Test seam: ?autopilot=1 drives the player car with the AI driver.
+        if (aiMod && new URLSearchParams(location.search).has('autopilot')) {
+            autoDriver = aiMod.createAIDriver(track, { difficulty: 1 });
         }
 
         race = createRace(track, { laps: opts.laps || CONFIG.laps });
@@ -277,9 +284,10 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
         controls.update(dt);
         const v = cars[0].v;
+        const rivals = cars.filter((c) => c.v !== v).map((c) => c.v);
         const ctrl = damage.state.burned
             ? { steer: 0, throttle: 0, brake: 0, handbrake: false }
-            : controls.ctrl;
+            : (autoDriver ? autoDriver.ctrlFor(v, dt, rivals) : controls.ctrl);
         const px = v.x;
         const pz = v.z;
         stepVehicle(v, ctrl, dt, gripAt(track, v.x, v.z));

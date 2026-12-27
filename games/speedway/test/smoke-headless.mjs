@@ -1,5 +1,5 @@
 // Headless smoke test (real time, CDP — no virtual-time RAF starvation).
-// Boots the game with ?auto=1&autotest=1 in headless Chrome, waits, then
+// Boots the game with ?auto=1&autotest=1&autopilot=1 in headless Chrome, waits, then
 // asserts: race reached the racing phase, no page errors. Saves a
 // screenshot to tmp/sp-smoke.jpg and prints the last state log.
 //
@@ -15,7 +15,7 @@ const PORT = Number(process.env.SMOKE_PORT || 9333);
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:8123';
 const CHROME = process.env.CHROME ||
     'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PAGE_URL = BASE + '/games/speedway/?auto=1&autotest=1';
+const PAGE_URL = BASE + '/games/speedway/?auto=1&autotest=1&autopilot=1';
 
 const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
