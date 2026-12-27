@@ -272,9 +272,10 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.skid(v.slip > 0.25 ? Math.min(1, v.slip) : 0);
         }
         if (fx) {
+            // smoke() must be called every frame: level 0 drains the source
             const smoke = Math.min(1, Math.max(0, (v.slip - 0.15) * 2) +
                 damage.state.smoke);
-            if (smoke > 0.05) fx.smoke(v.x, v.z, smoke);
+            fx.smoke(v.x, v.z, smoke);
             if (damage.state.burned) fx.fire(v.x, v.z, true);
         }
     }
