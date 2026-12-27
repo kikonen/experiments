@@ -3,6 +3,7 @@ const KEY = 'speedway.opts';
 export const DEFAULTS = {
     laps: 3,
     difficulty: 1,
+    track: 'track2',
     music: 0.7,
     sfx: 0.8,
     carColor: '#d23c2a',

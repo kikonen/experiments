@@ -1,4 +1,6 @@
-import { TILE, TILE_DEFS } from './tiles.js';
+// Pure imports only (tiledefs, not tiles): tilemap stays three-free so
+// race/path/driver consumers never pull the render layer into node tests.
+import { TILE, TILE_DEFS } from './tiledefs.js';
 
 // Collision radii (m) for solid props; point props use these in solidPropAt.
 const PROP_RADIUS = {
@@ -29,6 +31,19 @@ export function loadTrack(json) {
             bad(`tiles[${i}] = ${id} is not a known tile id`);
         }
     }
+    // Optional elevation layer: metres per cell, 0 = ground. Absent = all-zero.
+    let elev = null;
+    if (json.elev !== undefined && json.elev !== null) {
+        if (!Array.isArray(json.elev) || json.elev.length !== cols * rows) {
+            bad(`elev.length must be cols*rows (${cols * rows})`);
+        }
+        for (let i = 0; i < json.elev.length; i++) {
+            if (!isNum(json.elev[i])) {
+                bad(`elev[${i}] = ${json.elev[i]} is not a finite number`);
+            }
+        }
+        elev = json.elev.slice();
+    }
     const start = json.start;
     if (!start || !isNum(start.x) || !isNum(start.y) || !isNum(start.heading)) {
         bad('start needs numeric x, y and heading');
@@ -38,6 +53,9 @@ export function loadTrack(json) {
     for (let i = 0; i < cps.length; i++) {
         if (!cps[i] || !isNum(cps[i].x) || !isNum(cps[i].y)) {
             bad(`checkpoints[${i}] needs numeric x and y`);
+        }
+        if (cps[i].h !== undefined && !isNum(cps[i].h)) {
+            bad(`checkpoints[${i}].h must be a finite number`);
         }
     }
     let props = json.props || [];
@@ -55,9 +73,12 @@ export function loadTrack(json) {
         name: json.name || 'unnamed',
         tileSize, cols, rows,
         tiles: tiles.slice(),
+        elev,
         props,
         start: { x: start.x, y: start.y, heading: start.heading },
-        checkpoints: cps.map((c) => ({ x: c.x, y: c.y })),
+        checkpoints: cps.map((c) => ({
+            x: c.x, y: c.y, h: isNum(c.h) ? c.h : 0,
+        })),
         laps,
     };
 }
@@ -75,6 +96,26 @@ export function solidAt(track, wx, wz) {
 
 export function gripAt(track, wx, wz) {
     return TILE_DEFS[tileAt(track, wx, wz)].grip;
+}
+
+// Surface height in metres at a world point: bilinear across cell centres,
+// clamped at the map edge; 0 when the track carries no elev layer.
+export function elevAt(track, wx, wz) {
+    const e = track.elev;
+    if (!e) return 0;
+    const ts = track.tileSize;
+    const fx = Math.min(track.cols - 1, Math.max(0, wx / ts - 0.5));
+    const fz = Math.min(track.rows - 1, Math.max(0, wz / ts - 0.5));
+    const c0 = Math.floor(fx);
+    const r0 = Math.floor(fz);
+    const c1 = Math.min(track.cols - 1, c0 + 1);
+    const r1 = Math.min(track.rows - 1, r0 + 1);
+    const tx = fx - c0;
+    const tz = fz - r0;
+    const at = (c, r) => e[r * track.cols + c];
+    const n = at(c0, r0) * (1 - tx) + at(c1, r0) * tx;
+    const s = at(c0, r1) * (1 - tx) + at(c1, r1) * tx;
+    return n * (1 - tz) + s * tz;
 }
 
 // Extra helper (beyond contract): circle-vs-prop test for the solid props

@@ -1,6 +1,10 @@
 import { CONFIG } from './config.js';
 import { load, save } from './options.js';
 
+const TRACKS = [
+    ['track1', 'Sandpit Ring'],
+    ['track2', 'Overpass Eight'],
+];
 const CAR_COLORS = [
     '#d23c2a', '#2a7bd2', '#3aa655', '#e8b52d', '#8a4fd3', '#e07b28',
 ];
@@ -167,6 +171,17 @@ export function mountScreens(hooks = {}) {
     const diffRow = el('div', 'opt-row seg');
     diffRow.append(el('span', 'opt-name', 'difficulty'), ...diffBtns);
     optionsPanel.append(diffRow);
+
+    const trackBtns = TRACKS.map(([id, label]) =>
+        btn(label, id === opts.track ? 'active' : '', () => {
+            opts.track = id;
+            save(opts);
+            trackBtns.forEach((b, j) =>
+                b.classList.toggle('active', TRACKS[j][0] === id));
+        }));
+    const trackRow = el('div', 'opt-row seg');
+    trackRow.append(el('span', 'opt-name', 'track'), ...trackBtns);
+    optionsPanel.append(trackRow);
 
     const musicLabel = el('span', 'opt-val', Math.round(opts.music * 100) + '%');
     const musicRow = el('div', 'opt-row');

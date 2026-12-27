@@ -2,7 +2,7 @@
 // speed control, rival rubber-banding and avoidance. Pure module — no
 // three.js, no DOM.
 import { CONFIG } from '../config.js';
-import { solidAt, solidPropAt } from '../track/tilemap.js';
+import { solidAt, solidPropAt, elevAt } from '../track/tilemap.js';
 
 const TOP_SPEED = 34;        // m/s target ceiling (car terminal is ~39)
 const WP_RADIUS = 8;         // m, checkpoint capture radius
@@ -38,7 +38,9 @@ export function createAIDriver(track, opts = {}) {
     const level = clamp(opts.difficulty | 0, 0, CONFIG.ai.length - 1);
     const diff = CONFIG.ai[level];
     const ts = track.tileSize;
-    const cps = track.checkpoints.map((c) => ({ x: c.x * ts, z: c.y * ts }));
+    const cps = track.checkpoints.map((c) => ({
+        x: c.x * ts, z: c.y * ts, h: c.h || 0,
+    }));
     const n = cps.length;
     let wp = 0;      // index of the checkpoint being pursued
     let t = 0;       // internal clock feeding the wobble noise
@@ -109,7 +111,12 @@ export function createAIDriver(track, opts = {}) {
         let az = a.z + ((b.z - a.z) / el) * look;
 
         // Lateral wobble: easy drifts wide, hard stays near the line.
-        const wob = noise(t, level + 1) * diff.error * WOBBLE_M;
+        let wob = noise(t, level + 1) * diff.error * WOBBLE_M;
+        // On elevated cells clamp the wobble so the visual car cannot be
+        // dragged off the deck edge (brief: keep wobble within half width).
+        if (elevAt(track, v.x, v.z) > 0) {
+            wob = clamp(wob, -ts / 2, ts / 2);
+        }
         let dx = ax - v.x;
         let dz = az - v.z;
         const dl = Math.hypot(dx, dz) || 1;
@@ -191,7 +198,10 @@ export function createAIDriver(track, opts = {}) {
         const brake = err < 0 ? clamp(-err * 0.25, 0, 1) : 0;
 
         // Checkpoint capture; a fast car may swallow several at once.
-        while (dist(a, v.x, v.z) < WP_RADIUS) {
+        // Layer-gated: a car under a deck cp does not capture it.
+        const carY = elevAt(track, v.x, v.z);
+        while (dist(a, v.x, v.z) < WP_RADIUS
+                && Math.abs(carY - a.h) < 3) {
             wp = (wp + 1) % n;
             a = cps[wp];
         }
@@ -216,6 +226,7 @@ export function createAIDriver(track, opts = {}) {
     function syncTo(x, z, heading) {
         const hx = Math.cos(heading);
         const hz = Math.sin(heading);
+        const carY = elevAt(track, x, z);
         let best = 0;
         let bs = Infinity;
         for (let i = 0; i < n; i++) {
@@ -223,7 +234,8 @@ export function createAIDriver(track, opts = {}) {
             const dz = cps[i].z - z;
             const d = Math.hypot(dx, dz) || 1;
             const ahead = (dx * hx + dz * hz) / d;
-            const score = ahead < -0.2 ? d + 10000 : d;
+            const mis = Math.abs(carY - cps[i].h) >= 3 ? 100000 : 0;
+            const score = (ahead < -0.2 ? d + 10000 : d) + mis;
             if (score < bs) {
                 bs = score;
                 best = i;

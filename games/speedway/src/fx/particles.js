@@ -98,10 +98,10 @@ export function createParticles() {
     let fireAcc = 0;
     let clock = 0;
 
-    function emitSmokePuff(x, z, spread = 0.25) {
+    function emitSmokePuff(x, z, spread = 0.25, y = 0) {
         const i = take(ss);
         ss.x[i] = x + rand(-spread, spread);
-        ss.y[i] = 0.15;
+        ss.y[i] = 0.15 + y;
         ss.z[i] = z + rand(-spread, spread);
         ss.vx[i] = rand(-0.5, 0.5);
         ss.vy[i] = rand(1.0, 2.0);
@@ -110,12 +110,12 @@ export function createParticles() {
         ss.life[i] = ss.maxLife[i];
     }
 
-    function emitSpark(x, z) {
+    function emitSpark(x, z, y = 0) {
         const i = take(gs);
         const a = Math.random() * Math.PI * 2;
         const s = rand(3, 9);
         gs.x[i] = x;
-        gs.y[i] = 0.2;
+        gs.y[i] = 0.2 + y;
         gs.z[i] = z;
         gs.vx[i] = Math.cos(a) * s;
         gs.vy[i] = rand(1.5, 6.5);
@@ -128,7 +128,7 @@ export function createParticles() {
     function emitFireParticle(f) {
         const i = take(fs);
         fs.x[i] = f.x + rand(-0.5, 0.5);
-        fs.y[i] = rand(0.1, 0.5);
+        fs.y[i] = rand(0.1, 0.5) + f.y;
         fs.z[i] = f.z + rand(-0.5, 0.5);
         fs.vx[i] = rand(-1.2, 1.2);
         fs.vy[i] = rand(2.5, 6.5);
@@ -138,38 +138,39 @@ export function createParticles() {
         fs.life[i] = fs.maxLife[i];
     }
 
-    function smoke(x, z, level) {
+    function smoke(x, z, level, y = 0) {
         const key = Math.round(x * 2) + ':' + Math.round(z * 2);
         let s = smokeSources.get(key);
         if (!s) {
-            s = { x, z, level: 0, acc: 0, t: clock };
+            s = { x, z, y, level: 0, acc: 0, t: clock };
             smokeSources.set(key, s);
         }
         s.x = x;
         s.z = z;
+        s.y = y;
         s.level = Math.min(1, Math.max(0, level));
         s.t = clock;
     }
 
-    function sparks(x, z, n) {
-        for (let k = 0; k < n; k++) emitSpark(x, z);
+    function sparks(x, z, n, y = 0) {
+        for (let k = 0; k < n; k++) emitSpark(x, z, y);
     }
 
     // One-shot crash cloud: wide smoke ring plus a spark burst.
-    function burst(x, z) {
-        for (let k = 0; k < 26; k++) emitSmokePuff(x, z, 2.4);
-        sparks(x, z, 18);
+    function burst(x, z, y = 0) {
+        for (let k = 0; k < 26; k++) emitSmokePuff(x, z, 2.4, y);
+        sparks(x, z, 18, y);
     }
 
     // Explosion: fast radial fireball dome + the burst cloud; the sustained
     // burn column (fire() sources) takes over right after.
-    function explode(x, z) {
+    function explode(x, z, y = 0) {
         for (let k = 0; k < FIREBALL_N; k++) {
             const i = take(fs);
             const a = Math.random() * Math.PI * 2;
             const sp = rand(4, 16);
             fs.x[i] = x + rand(-0.4, 0.4);
-            fs.y[i] = rand(0.2, 0.8);
+            fs.y[i] = rand(0.2, 0.8) + y;
             fs.z[i] = z + rand(-0.4, 0.4);
             fs.vx[i] = Math.cos(a) * sp;
             fs.vz[i] = Math.sin(a) * sp;
@@ -178,10 +179,10 @@ export function createParticles() {
             fs.maxLife[i] = rand(0.35, 1.0);
             fs.life[i] = fs.maxLife[i];
         }
-        burst(x, z);
+        burst(x, z, y);
     }
 
-    function fire(x, z, on) {
+    function fire(x, z, on, y = 0) {
         let idx = -1;
         for (let i = 0; i < fires.length; i++) {
             const dx = fires[i].x - x;
@@ -189,8 +190,8 @@ export function createParticles() {
             if (dx * dx + dz * dz < 1) { idx = i; break; }
         }
         if (on) {
-            if (idx < 0) fires.push({ x, z });
-            else { fires[idx].x = x; fires[idx].z = z; }
+            if (idx < 0) fires.push({ x, z, y });
+            else { fires[idx].x = x; fires[idx].z = z; fires[idx].y = y; }
         } else if (idx >= 0) {
             fires.splice(idx, 1);
         }
@@ -211,7 +212,7 @@ export function createParticles() {
             s.acc += dt * s.level * SMOKE_RATE;
             const n = Math.floor(s.acc);
             s.acc -= n;
-            for (let k = 0; k < n; k++) emitSmokePuff(s.x, s.z);
+            for (let k = 0; k < n; k++) emitSmokePuff(s.x, s.z, 0.25, s.y);
         }
 
         fireAcc += dt * FIRE_RATE * fires.length;

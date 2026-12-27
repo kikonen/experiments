@@ -1,4 +1,4 @@
-import { solidAt, solidPropAt, gripAt } from './tilemap.js';
+import { solidAt, solidPropAt, gripAt, elevAt } from './tilemap.js';
 
 const SNAP_ANGLES = 16;
 const SNAP_RINGS = 10;
@@ -75,7 +75,14 @@ export function createPath(track) {
         return !solidAt(track, cx, cz) && !solidPropAt(track, cx, cz);
     }
 
-    function snapRing(x, z, minGrip) {
+    // Layer gate (metres): with a preferred h, only same-level ground
+    // counts; null h accepts anything (pre-elevation behaviour).
+    function layerOK(h, x, z) {
+        return h === null || h === undefined
+            || Math.abs(elevAt(track, x, z) - h) < 3;
+    }
+
+    function snapRing(x, z, minGrip, h) {
         const step = track.tileSize / 2;
         for (let ring = 1; ring <= SNAP_RINGS; ring++) {
             const r = ring * step;
@@ -87,25 +94,44 @@ export function createPath(track) {
                 if (!freeAt(cx, cz)) continue;
                 const grip = gripAt(track, cx, cz);
                 if (grip < minGrip) continue;
-                if (best === null || grip > best.grip) best = { x: cx, z: cz, grip };
+                const score = (layerOK(h, cx, cz) ? 1000 : 0) + grip;
+                if (best === null || score > best.score) {
+                    best = { x: cx, z: cz, score };
+                }
             }
             if (best !== null) return best;
         }
         return null;
     }
 
-    function roadSnap(x, z, minGrip = 0) {
-        if (freeAt(x, z) && gripAt(track, x, z) >= minGrip) {
+    function roadSnap(x, z, minGrip = 0, h = null) {
+        if (freeAt(x, z) && gripAt(track, x, z) >= minGrip
+                && layerOK(h, x, z)) {
             return { x, z };
         }
         // minGrip > 0 prefers high-grip ground (respawns land on the road);
-        // falls back to any free ground; the input point is the last resort.
-        const hit = snapRing(x, z, minGrip) ||
-            (minGrip > 0 ? snapRing(x, z, 0) : null);
+        // h prefers the matching elevation layer (deck crashes reset on the
+        // deck); falls back to any free ground; input point is last resort.
+        const hit = snapRing(x, z, minGrip, h) ||
+            (minGrip > 0 ? snapRing(x, z, 0, h) : null);
         return hit ? { x: hit.x, z: hit.z } : { x, z };
     }
 
-    function pair(x, z, dirX, dirZ, lat) {
+    function pair(x, z, dirX, dirZ, lat, h = null) {
+        // Preferred layer: walk along the travel direction to a free,
+        // same-level point so side-by-side slots stay on the right deck.
+        if (!layerOK(h, x, z)) {
+            const len = Math.hypot(dirX, dirZ) || 1;
+            for (const d of [4, -4, 8, -8, 12, -12, 16, -16, 24, -24]) {
+                const px = x + (dirX / len) * d;
+                const pz = z + (dirZ / len) * d;
+                if (freeAt(px, pz) && layerOK(h, px, pz)) {
+                    x = px;
+                    z = pz;
+                    break;
+                }
+            }
+        }
         const len = Math.hypot(dirX, dirZ);
         const ux = dirX / len;
         const uz = dirZ / len;

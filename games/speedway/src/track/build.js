@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import {
     TILE, createTileTextures, surfaceMaskAt, createSurfaceTextures,
 } from './tiles.js';
+import { elevAt } from './tilemap.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
 // z-fighting where they meet. Water sits slightly lower and is see-through.
 const TILE_Y = { 0: 0.0, 1: 0.02, 2: 0.03, 3: 0.04, 4: -0.02 };
 const TILE_COLOR = { 5: 0x74747c };
+// Sun direction, matching game.js's directional light; the deck shadow is
+// offset along its horizontal projection (physically: h * sun.xz / sun.y).
+const SUN = { x: 60, y: 120, z: 40 };
+const SHADOW_Y = 0.05;
+const SHADOW_OPACITY = 0.35;
 
 function hash01(x, z) {
     const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -32,6 +38,15 @@ export function buildTrack(track) {
     const ts = track.tileSize;
     const dummy = new THREE.Object3D();
     const textures = createTileTextures();
+    const elev = track.elev || null;
+
+    // Elevation at a cell centre (cell centres are the bilinear grid points,
+    // so this is exactly the cell's elev value; 0 without an elev layer).
+    const cellE = (col, row) => elevAt(track, (col + 0.5) * ts, (row + 0.5) * ts);
+
+    // Surface texture sets cached per tile id (flat and ramp buckets share).
+    const surfTex = {};
+    const surfTexs = (id) => surfTex[id] || (surfTex[id] = createSurfaceTextures(id));
 
     // Dark underlay spanning the whole map hides gaps at the edges.
     const underGeo = new THREE.PlaneGeometry(track.cols * ts, track.rows * ts);
@@ -44,16 +59,56 @@ export function buildTrack(track) {
     // One InstancedMesh per ground tile type (rock uses boxes, rest planes).
     const cells = {};
     const maskedCells = {};
+    const rampCells = {};
     const MASKED = [TILE.ROAD, TILE.DIRT, TILE.WATER];
+
+    // Same-surface neighbour height; a different surface keeps this cell's
+    // own height at the shared edge (no ribbon dips into the grass).
+    function nbE(id, col, row, e) {
+        if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return e;
+        if (track.tiles[row * track.cols + col] !== id) return e;
+        const ne = cellE(col, row);
+        // Same-id neighbour >= 4 m off is another level (deck over trunk).
+        return Math.abs(ne - e) >= 4 ? e : ne;
+    }
+
+    // Ramp cell: elevated, with same-surface neighbour heights differing
+    // across it. The quad spans the cell with edge heights = midpoints to
+    // the neighbours, so the ribbon stays continuous and matches elevAt.
+    function rampTilt(id, col, row, e) {
+        if (e <= 0) return null;
+        const hN = nbE(id, col, row - 1, e);
+        const hS = nbE(id, col, row + 1, e);
+        const hW = nbE(id, col - 1, row, e);
+        const hE = nbE(id, col + 1, row, e);
+        const sz = (hS - hN) / (2 * ts);
+        const sx = (hE - hW) / (2 * ts);
+        if (Math.abs(sz) < 0.01 && Math.abs(sx) < 0.01) return null;
+        return { sz, sx, y: e + (hN + hS + hW + hE - 4 * e) / 4 };
+    }
+
     for (let row = 0; row < track.rows; row++) {
         for (let col = 0; col < track.cols; col++) {
             const id = track.tiles[row * track.cols + col];
             const cell = {
                 x: (col + 0.5) * ts, z: (row + 0.5) * ts,
+                e: cellE(col, row),
             };
             if (MASKED.includes(id)) {
+                const ramp = rampTilt(id, col, row, cell.e);
+                if (ramp) {
+                    // Ramp quads keep the pure-id mask: their N/S edges join
+                    // other ramp/deck cells and must not grow grass fades.
+                    const mask = surfaceMaskAt(
+                        track.tiles, track.cols, track.rows, col, row, id);
+                    const buckets = rampCells[id] || (rampCells[id] = {});
+                    (buckets[mask] = buckets[mask] || []).push({
+                        x: cell.x, z: cell.z, e: cell.e, ...ramp,
+                    });
+                    continue;
+                }
                 const mask = surfaceMaskAt(
-                    track.tiles, track.cols, track.rows, col, row, id);
+                    track.tiles, track.cols, track.rows, col, row, id, elev);
                 const buckets = maskedCells[id] || (maskedCells[id] = {});
                 (buckets[mask] = buckets[mask] || []).push(cell);
                 continue;
@@ -77,18 +132,21 @@ export function buildTrack(track) {
             geo.rotateX(-Math.PI / 2);
             const mat = new THREE.MeshLambertMaterial({ map: textures[id] });
             const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
-            instanceGrid(mesh, dummy, pts, TILE_Y[id]);
+            // Plain ground lifts with its cell height (deck-side shoulders).
+            instanceGrid(mesh, dummy, pts, 0, (d, p) => {
+                d.position.y = TILE_Y[id] + p.e;
+            });
             group.add(mesh);
         }
     }
 
     // Masked surfaces split into per-mask buckets: one InstancedMesh per
     // neighbour configuration so the seam fades and corners round, not
-    // jagged. Water keeps its lower height; opaque, since there is no
-    // bed below it and translucency only reads as void.
+    // jagged. Instances lift by their cell elevation (deck plateaus ride
+    // at h); water keeps its lower offset, opaque (no bed below it).
     for (const key of Object.keys(maskedCells)) {
         const id = Number(key);
-        const texs = createSurfaceTextures(id);
+        const texs = surfTexs(id);
         for (const mkey of Object.keys(maskedCells[id])) {
             const mask = Number(mkey);
             const pts = maskedCells[id][mask];
@@ -96,10 +154,152 @@ export function buildTrack(track) {
             geo.rotateX(-Math.PI / 2);
             const mat = new THREE.MeshLambertMaterial({ map: texs[mask] });
             const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
-            instanceGrid(mesh, dummy, pts, TILE_Y[id]);
+            instanceGrid(mesh, dummy, pts, 0, (d, p) => {
+                d.position.y = TILE_Y[id] + p.e;
+            });
             group.add(mesh);
         }
     }
+
+    // Ramp cells: tilted quads (per-instance rotation, one mesh per
+    // mask bucket) plus yellow chevron arms pointing uphill.
+    for (const key of Object.keys(rampCells)) {
+        const id = Number(key);
+        const texs = surfTexs(id);
+        for (const mkey of Object.keys(rampCells[id])) {
+            const pts = rampCells[id][mkey];
+            const geo = new THREE.PlaneGeometry(ts, ts);
+            geo.rotateX(-Math.PI / 2);
+            const mat = new THREE.MeshLambertMaterial({ map: texs[Number(mkey)] });
+            const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
+            instanceGrid(mesh, dummy, pts, 0, (d, p) => {
+                d.position.y = p.y + TILE_Y[id];
+                d.rotation.set(-Math.atan(p.sz), 0, Math.atan(p.sx));
+            });
+            group.add(mesh);
+        }
+    }
+
+    function buildChevrons() {
+        const list = [];
+        for (const key of Object.keys(rampCells)) {
+            if (Number(key) !== TILE.ROAD) continue;
+            for (const mkey of Object.keys(rampCells[key])) {
+                list.push(...rampCells[key][mkey]);
+            }
+        }
+        if (!list.length) return;
+        const geo = new THREE.BoxGeometry(0.45, 0.12, 3.0);
+        const mat = new THREE.MeshLambertMaterial({ color: 0xf2c230 });
+        const mesh = new THREE.InstancedMesh(geo, mat, list.length * 2);
+        let i = 0;
+        for (const p of list) {
+            const zAxis = Math.abs(p.sz) >= Math.abs(p.sx);
+            const u = zAxis ? Math.sign(p.sz) : Math.sign(p.sx);
+            for (const s of [-1, 1]) {
+                // Two arms meeting at an apex on the uphill side.
+                let yaw;
+                if (zAxis) yaw = u > 0 ? Math.PI - s * 0.5 : s * 0.5;
+                else yaw = u > 0 ? -Math.PI / 2 + s * 0.5 : Math.PI / 2 - s * 0.5;
+                const ox = zAxis ? s * 0.72 : -u * 0.12;
+                const oz = zAxis ? -u * 0.12 : s * 0.72;
+                dummy.position.set(p.x + ox, p.y + TILE_Y[TILE.ROAD] + 0.14,
+                    p.z + oz);
+                dummy.rotation.set(zAxis ? -Math.atan(p.sz) : 0, yaw,
+                    zAxis ? 0 : Math.atan(p.sx));
+                dummy.scale.set(1, 1, 1);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(i++, dummy.matrix);
+            }
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        group.add(mesh);
+    }
+
+    // Deck edge rails: auto-derived from the elevation boundary — an
+    // elevated cell next to a lower cell of a DIFFERENT surface. Rails on
+    // same-surface seams would block the ramp mouth or the trunk passing
+    // under the deck, so those stay open. Red/white alternate per segment.
+    function buildRails() {
+        if (!elev) return;
+        const rails = [];
+        for (let row = 0; row < track.rows; row++) {
+            for (let col = 0; col < track.cols; col++) {
+                const e = cellE(col, row);
+                if (e <= 0.01) continue;
+                const id = track.tiles[row * track.cols + col];
+                const edge = (c, r) => {
+                    if (c < 0 || r < 0 || c >= track.cols || r >= track.rows) {
+                        return;
+                    }
+                    if (cellE(c, r) > 0.01) return;
+                    if (track.tiles[r * track.cols + c] === id) return;
+                    rails.push({
+                        x: (col + 0.5 + (c - col) / 2) * ts,
+                        z: (row + 0.5 + (r - row) / 2) * ts,
+                        y: e,
+                        alongX: r !== row,
+                    });
+                };
+                edge(col, row - 1);
+                edge(col, row + 1);
+                edge(col - 1, row);
+                edge(col + 1, row);
+            }
+        }
+        if (!rails.length) return;
+        const geo = new THREE.BoxGeometry(0.35, 0.7, ts);
+        [0xc23a2c, 0xe8e8e0].forEach((color, phase) => {
+            const pts = rails.filter((_, i) => i % 2 === phase);
+            if (!pts.length) return;
+            const mesh = new THREE.InstancedMesh(
+                geo, new THREE.MeshLambertMaterial({ color }), pts.length);
+            instanceGrid(mesh, dummy, pts, 0, (d, p) => {
+                d.position.y = p.y + 0.3;
+                d.rotation.y = p.alongX ? Math.PI / 2 : 0;
+            });
+            group.add(mesh);
+        });
+    }
+
+    // One translucent shadow quad under the top-level footprint, offset
+    // along the sun's horizontal direction — the height cue from above.
+    function buildShadow() {
+        if (!elev) return;
+        let top = 0;
+        for (const e of elev) if (e > top) top = e;
+        if (top <= 0) return;
+        let c0 = Infinity;
+        let c1 = -Infinity;
+        let r0 = Infinity;
+        let r1 = -Infinity;
+        for (let row = 0; row < track.rows; row++) {
+            for (let col = 0; col < track.cols; col++) {
+                if (elev[row * track.cols + col] < top - 0.01) continue;
+                if (col < c0) c0 = col;
+                if (col > c1) c1 = col;
+                if (row < r0) r0 = row;
+                if (row > r1) r1 = row;
+            }
+        }
+        if (c1 < c0) return;
+        const geo = new THREE.PlaneGeometry((c1 - c0 + 1) * ts, (r1 - r0 + 1) * ts);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshLambertMaterial({
+            color: 0x000000, transparent: true, opacity: SHADOW_OPACITY,
+            depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(
+            ((c0 + c1 + 1) / 2) * ts - (SUN.x / SUN.y) * top,
+            SHADOW_Y,
+            ((r0 + r1 + 1) / 2) * ts - (SUN.z / SUN.y) * top);
+        group.add(mesh);
+    }
+
+    buildChevrons();
+    buildRails();
+    buildShadow();
 
     // Props: one instanced mesh per geometry part, matrices shared per prop.
     const byType = {};
@@ -108,7 +308,9 @@ export function buildTrack(track) {
 
     function propMatrices(list) {
         return list.map((p) => {
-            dummy.position.set(p.x * ts, 0, p.y * ts);
+            const wx = p.x * ts;
+            const wz = p.y * ts;
+            dummy.position.set(wx, elevAt(track, wx, wz), wz);
             dummy.rotation.set(0, p.rot, 0);
             dummy.scale.set(1, 1, 1);
             dummy.updateMatrix();

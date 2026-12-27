@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { loadTrack, gripAt, solidAt, solidPropAt } from './track/tilemap.js';
+import { loadTrack, gripAt, solidAt, solidPropAt, elevAt } from './track/tilemap.js';
 import { createPath } from './track/path.js';
 import { buildTrack } from './track/build.js';
 import { createVehicle, stepVehicle, wallHit } from './car/vehicle.js';
@@ -46,6 +46,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     scene.add(sun);
 
     let track = null;
+    let trackName = null;
     let path = null;
     let trackBuilt = null;
     let worldPromise = null;
@@ -97,15 +98,26 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     window.addEventListener('resize', resize);
     resize();
 
-    async function loadWorld() {
-        if (track) return;
-        const url = new URL('./track/track1.json', import.meta.url);
+    async function loadWorld(name = 'track2') {
+        if (track && trackName === name) return;
+        const url = new URL('./track/' + name + '.json', import.meta.url);
         const res = await fetch(url);
-        if (!res.ok) throw new Error('track1.json: HTTP ' + res.status);
+        if (!res.ok) throw new Error(name + '.json: HTTP ' + res.status);
+        if (trackBuilt) {
+            scene.remove(trackBuilt.group);
+            trackBuilt.dispose();
+        }
         track = loadTrack(await res.json());
+        trackName = name;
         path = createPath(track);
         trackBuilt = buildTrack(track);
         scene.add(trackBuilt.group);
+    }
+
+    // Visual elevation (metres) of a world point — render only, physics
+    // stays 2D. 0 on tracks without an elev layer.
+    function ey(x, z) {
+        return elevAt(track, x, z);
     }
 
     function clearRace() {
@@ -131,7 +143,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
     async function startRace(opts = {}) {
         try {
-            worldPromise ||= loadWorld();
+            const want = opts.track || 'track2';
+            if (!worldPromise || trackName !== want) worldPromise = loadWorld(want);
             await worldPromise;
         } catch (err) {
             worldPromise = null;
@@ -300,7 +313,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (sev > 0.05) {
             dmg.hit(sev);
             if (sfx) sfx.impact(sev);
-            if (fx) fx.sparks(v.x, v.z, 8);
+            if (fx) fx.sparks(v.x, v.z, 8, ey(v.x, v.z));
         }
         if (sev >= CONFIG.crash.sev) {
             if (who) beginAiCrash(who);
@@ -320,8 +333,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.burn();
         }
         if (fx) {
-            fx.explode(v.x, v.z);
-            fx.fire(v.x, v.z, true);
+            const y = ey(v.x, v.z);
+            fx.explode(v.x, v.z, y);
+            fx.fire(v.x, v.z, true, y);
         }
         logEvent('crash');
     }
@@ -336,8 +350,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.burn();
         }
         if (fx) {
-            fx.explode(d.v.x, d.v.z);
-            fx.fire(d.v.x, d.v.z, true);
+            const y = ey(d.v.x, d.v.z);
+            fx.explode(d.v.x, d.v.z, y);
+            fx.fire(d.v.x, d.v.z, true, y);
         }
         logEvent('ai-crash');
     }
@@ -355,8 +370,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         v.speed = Math.hypot(v.vx, v.vz);
         v.rpm = 0.15;
         if (fx) {
-            fx.fire(v.x, v.z, true);
-            fx.smoke(v.x, v.z, 1);
+            const y = ey(v.x, v.z);
+            fx.fire(v.x, v.z, true, y);
+            fx.smoke(v.x, v.z, 1, y);
         }
         return st.t >= CONFIG.crash.duration;
     }
@@ -378,22 +394,23 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
     // A reset slot must not land on solid ground or scenery — snap it back
     // onto the road instead of aiming the car into a wall (playtest bug).
-    function safeSlot(slot) {
+    function safeSlot(slot, h = null) {
         if (!solidAt(track, slot.x, slot.z) &&
                 !solidPropAt(track, slot.x, slot.z)) return slot;
-        const snapped = path.roadSnap(slot.x, slot.z, 0.85);
+        const snapped = path.roadSnap(slot.x, slot.z, 0.85, h);
         return { x: snapped.x, z: snapped.z, heading: slot.heading };
     }
 
     // Both cars back onto the road: `back` metres before (x, z) along the
     // checkpoint loop (0 = at the point itself), side by side, facing on.
     function placePair(x, z, back) {
+        const h = ey(x, z);   // preferred layer: deck crashes reset on deck
         const p = back > 0 ? path.behind(x, z, back) : path.project(x, z);
-        const snap = path.roadSnap(p.x, p.z, 0.85);
+        const snap = path.roadSnap(p.x, p.z, 0.85, h);
         const [pl0, ai0] = path.pair(snap.x, snap.z, p.dirX, p.dirZ,
-            CONFIG.start.lateral);
-        const pl = safeSlot(pl0);
-        const ai = safeSlot(ai0);
+            CONFIG.start.lateral, h);
+        const pl = safeSlot(pl0, h);
+        const ai = safeSlot(ai0, h);
         teleport(cars[0].v, pl);
         if (autoDriver) autoDriver.syncTo(pl.x, pl.z, pl.heading);
         if (cars[1] && drivers[0]) {
@@ -435,12 +452,13 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const cz = v.z;
         d.crash.active = false;
         const p = path.behind(cx, cz, CONFIG.crash.respawnBack);
-        const snap = path.roadSnap(p.x, p.z, 0.85);
+        const h = ey(cx, cz);
+        const snap = path.roadSnap(p.x, p.z, 0.85, h);
         const slot = safeSlot({
             x: snap.x,
             z: snap.z,
             heading: Math.atan2(p.dirZ, p.dirX),
-        });
+        }, h);
         teleport(v, slot);
         d.driver.syncTo(slot.x, slot.z, slot.heading);
         d.damage.reset();
@@ -574,8 +592,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             if (fx && !d.crash.active) {
                 const smoke = Math.min(1, Math.max(0, (d.v.slip - 0.15) * 2)
                     + d.damage.state.smoke);
-                fx.smoke(d.v.x, d.v.z, smoke);
-                if (d.damage.state.burned) fx.fire(d.v.x, d.v.z, true);
+                const y = ey(d.v.x, d.v.z);
+                fx.smoke(d.v.x, d.v.z, smoke, y);
+                if (d.damage.state.burned) fx.fire(d.v.x, d.v.z, true, y);
             }
         }
 
@@ -605,17 +624,22 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             // smoke() must be called every frame: level 0 drains the source
             const smoke = Math.min(1, Math.max(0, (v.slip - 0.15) * 2) +
                 damage.state.smoke);
-            fx.smoke(v.x, v.z, smoke);
-            if (damage.state.burned) fx.fire(v.x, v.z, true);
+            const y = ey(v.x, v.z);
+            fx.smoke(v.x, v.z, smoke, y);
+            if (damage.state.burned) fx.fire(v.x, v.z, true, y);
         }
     }
 
     function render(dt) {
         if (cars.length) {
             const v = cars[0].v;
-            if (carMesh) carMesh.setPose(v, damage.state, dt);
+            if (carMesh) {
+                carMesh.setPose(v, damage.state, dt);
+                carMesh.group.position.y = ey(v.x, v.z);
+            }
             for (const d of drivers) {
                 d.mesh.setPose(d.v, d.damage.state, dt);
+                d.mesh.group.position.y = ey(d.v.x, d.v.z);
             }
             sceneT += dt;
             // registered checkpoints: blink their pennants hidden
@@ -665,7 +689,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const k = 1 - Math.exp(-C.lerp * dt);
             camPos.set(tx, height, tz + bias + back);
             camera.position.lerp(camPos, k);
-            look.set(tx, 0, tz + bias);
+            // Aim carries the car elevation so a ramp climb pitches down.
+            look.set(tx, ey(tx, tz), tz + bias);
             camera.lookAt(look);
             // fog follows the zoom so pull-back stays clear
             scene.fog.near = height * 3.4;

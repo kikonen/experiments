@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRace } from '../src/race/race.js';
+import { register } from 'node:module';
+
+// race.js reaches tilemap (and beyond) — register the three stub hook
+// BEFORE the dynamic import below (same pattern as path.test.js).
+register('./three-stub-hook.mjs', import.meta.url);
+const { createRace } = await import('../src/race/race.js');
 
 // Minimal synthetic track: 4 checkpoints on an 8 m grid, 2 laps.
 const track = {

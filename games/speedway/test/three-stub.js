@@ -82,6 +82,11 @@ class Matrix4 {
         e[0] = x; e[5] = y; e[10] = z;
         return this;
     }
+    setPosition(x, y, z) {
+        const e = this.elements;
+        e[12] = x; e[13] = y; e[14] = z;
+        return this;
+    }
     // Euler order XYZ: M = Rx * Ry * Rz (same formula as three.js).
     makeRotationFromEuler(x, y, z) {
         const a = Math.cos(x), b = Math.sin(x);
@@ -162,9 +167,14 @@ class InstancedMesh extends Object3D {
         this.count = count;
         this.instanceMatrix = { needsUpdate: false };
         this.setMatrixCalls = 0;
+        // Recorded per-instance matrices (element snapshots) so tests can
+        // read back translations; real three uploads these to the GPU.
+        this.matrices = [];
     }
     setMatrixAt(i, m) {
         this.setMatrixCalls++;
+        while (this.matrices.length <= i) this.matrices.push(null);
+        this.matrices[i] = m.elements.slice();
     }
 }
 class BufferAttribute {
@@ -190,6 +200,9 @@ class Geometry extends BufferGeometry {
 class BoxGeometry extends Geometry { }
 class PlaneGeometry extends Geometry { }
 class IcosahedronGeometry extends Geometry { }
+class CylinderGeometry extends Geometry { }
+class ConeGeometry extends Geometry { }
+class DodecahedronGeometry extends Geometry { }
 class MeshLambertMaterial {
     constructor(opts = {}) {
         Object.assign(this, opts);
@@ -218,7 +231,9 @@ class CanvasTexture {
 }
 export { Group, Object3D, Mesh, BufferGeometry, Geometry, BufferAttribute,
     BoxGeometry, PlaneGeometry, IcosahedronGeometry, MeshLambertMaterial,
-    PointsMaterial, Points, CanvasTexture, Matrix4, InstancedMesh };
+    PointsMaterial, Points, CanvasTexture, Matrix4, InstancedMesh,
+    CylinderGeometry, ConeGeometry, DodecahedronGeometry };
+export { Vec3 as Vector3 };
 export const NormalBlending = 1;
 export const AdditiveBlending = 2;
 export const SRGBColorSpace = 'srgb';
