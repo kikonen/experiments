@@ -12,6 +12,7 @@ const HOUSE_PALETTES = {
 };
 
 const ROOF_ANGLE = Math.atan2(2.0, 5.4);
+const TAU = Math.PI * 2;
 
 function hash01(x, z) {
     const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -116,11 +117,13 @@ function makeSign(parts) {
     return obj;
 }
 
-function makeFlag(parts) {
+function makeFlag(parts, p) {
     const g = parts.geos;
     const obj = new THREE.Group();
     obj.add(mesh(g.flagPole, parts.pole, 0, 1.3, 0));
-    obj.add(mesh(g.flagPennant, parts.pennant, 0.71, 2.3, 0));
+    const pennant = mesh(g.flagPennant, parts.pennant, 0.71, 2.3, 0);
+    obj.add(pennant);
+    obj.userData.pennant = pennant;
     return obj;
 }
 
@@ -129,6 +132,8 @@ export function buildScenery(track) {
     group.name = 'scenery';
     const ts = track.tileSize;
     const parts = makeParts();
+    const flags = [];
+    const bushes = [];
 
     for (const p of track.props) {
         const kind = SCENERY[p.tile];
@@ -136,12 +141,31 @@ export function buildScenery(track) {
         let obj;
         if (kind.startsWith('house')) obj = makeHouse(parts, kind, p);
         else if (kind === 'fence') obj = makeFence(parts);
-        else if (kind === 'bush') obj = makeBush(parts, p);
-        else if (kind === 'flag') obj = makeFlag(parts);
-        else obj = makeSign(parts);
+        else if (kind === 'bush') {
+            obj = makeBush(parts, p);
+            bushes.push({ group: obj, phase: hash01(p.y, p.x) * TAU });
+        } else if (kind === 'flag') {
+            obj = makeFlag(parts, p);
+            flags.push({
+                group: obj,
+                pennant: obj.userData.pennant,
+                phase: hash01(p.x, p.y) * TAU,
+                cp: Math.floor(flags.length / 2),
+            });
+        } else obj = makeSign(parts);
         obj.position.set(p.x * ts, 0, p.y * ts);
         obj.rotation.y = p.rot + (obj.userData.spin || 0);
         group.add(obj);
+    }
+
+    // Ambient motion: pennants flap, bushes sway. No per-frame allocation.
+    function update(t) {
+        for (const f of flags) {
+            f.pennant.rotation.y = Math.sin(t * 6 + f.phase) * 0.28;
+        }
+        for (const b of bushes) {
+            b.group.rotation.z = Math.sin(t * 1.8 + b.phase) * 0.03;
+        }
     }
 
     function dispose() {
@@ -157,5 +181,5 @@ export function buildScenery(track) {
         group.clear();
     }
 
-    return { group, dispose };
+    return { group, dispose, flags, update };
 }

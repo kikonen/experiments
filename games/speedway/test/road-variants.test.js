@@ -4,28 +4,87 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
 
-// DOM stub so createRoadTextures()'s canvas path runs under node
-// (same pattern as fx.test.js, plus createLinearGradient for edge fades).
+// DOM stub that RECORDS 2d ops per canvas so tests can verify drawn shapes.
+const canvasLog = [];
 globalThis.document = {
-    createElement: () => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({
-            fillStyle: '',
-            globalAlpha: 1,
-            fillRect() { },
-            beginPath() { },
-            arc() { },
-            fill() { },
-            createLinearGradient: () => ({ addColorStop() { } }),
-        }),
-    }),
+    createElement: () => {
+        const ops = [];
+        const canvas = {
+            width: 0,
+            height: 0,
+            ops,
+            getContext: () => ({
+                fillStyle: '',
+                globalAlpha: 1,
+                moveTo(...args) { ops.push({ op: 'moveTo', args }); },
+                lineTo(...args) { ops.push({ op: 'lineTo', args }); },
+                closePath() { ops.push({ op: 'closePath', args: [] }); },
+                fillRect(...args) { ops.push({ op: 'fillRect', args }); },
+                beginPath() { ops.push({ op: 'beginPath', args: [] }); },
+                arc(...args) { ops.push({ op: 'arc', args }); },
+                fill() { ops.push({ op: 'fill', args: [] }); },
+                clip() { ops.push({ op: 'clip', args: [] }); },
+                save() { ops.push({ op: 'save', args: [] }); },
+                restore() { ops.push({ op: 'restore', args: [] }); },
+                createLinearGradient(...args) {
+                    ops.push({ op: 'gradient', args });
+                    return { addColorStop() { } };
+                },
+            }),
+        };
+        canvasLog.push(canvas);
+        return canvas;
+    },
 };
 
 // tiles.js imports bare 'three' - register the stub hook BEFORE the import.
 register('./three-stub-hook.mjs', import.meta.url);
 const { roadMaskAt, createRoadTextures } =
     await import('../src/track/tiles.js');
+
+const SIZE = 128;
+const BITE_R = SIZE * 0.5;
+const HALF = SIZE / 2;
+const PI = Math.PI;
+
+// Textures are generated in mask order 0..15, so canvas N is mask N.
+function roadTextureOps(mask) {
+    canvasLog.length = 0;
+    createRoadTextures();
+    return canvasLog[mask].ops;
+}
+
+const grads = (ops) => ops.filter((o) => o.op === 'gradient');
+// Corner-bite arcs have radius SIZE/2; speckle arcs are far smaller.
+const biteArcs = (ops) =>
+    ops.filter((o) => o.op === 'arc' && o.args[2] === BITE_R);
+
+// Corner masks -> [cornerX, cornerY, startAngle, endAngle, ccw]: the
+// grass-corner arc is centred on the tile centre (HALF, HALF) with radius
+// SIZE/2, tangent to both edges at their midpoints, so the asphalt corner
+// stays rounded and no grass is painted onto the road.
+const CORNER_ARC = {
+    3: [0, SIZE, PI, PI / 2, true],
+    6: [0, 0, PI, -PI / 2, false],
+    12: [SIZE, 0, 0, -PI / 2, true],
+    9: [SIZE, SIZE, 0, PI / 2, false],
+};
+
+function assertCornerArc(ops, mask) {
+    const [cornerX, cornerY, a1, a2, ccw] = CORNER_ARC[mask];
+    const arcs = biteArcs(ops);
+    assert.equal(arcs.length, 1);
+    const [x, y, r, s, e, anti] = arcs[0].args;
+    assert.equal(x, HALF, 'arc centred on tile centre x');
+    assert.equal(y, HALF, 'arc centred on tile centre y');
+    assert.equal(r, BITE_R);
+    assert.ok(Math.abs(s - a1) < 1e-12, 'arc start angle');
+    assert.ok(Math.abs(e - a2) < 1e-12, 'arc end angle');
+    assert.equal(anti, ccw);
+    const moves = ops.filter((o) => o.op === 'moveTo');
+    assert.ok(moves.some((o) => o.args[0] === cornerX
+        && o.args[1] === cornerY), 'grass path starts at the tile corner');
+}
 
 test('roadMaskAt: interior cell with road north+east -> 0b0011', () => {
     const tiles = [0, 1, 0, 0, 1, 1, 0, 0, 0]; // 3x3
@@ -58,6 +117,46 @@ test('createRoadTextures: 16 distinct canvas textures', () => {
         assert.ok(tex.canvas, 'texture wraps a canvas');
         assert.equal(tex.colorSpace, 'srgb');
     }
+});
+
+test('road texture mask 0: four edge gradients, no bite arc', () => {
+    const ops = roadTextureOps(0);
+    assert.equal(grads(ops).length, 4);
+    assert.equal(biteArcs(ops).length, 0);
+});
+
+test('road texture mask 15: no gradients, no bite arc', () => {
+    const ops = roadTextureOps(15);
+    assert.equal(grads(ops).length, 0);
+    assert.equal(biteArcs(ops).length, 0);
+});
+
+test('road texture mask 3: S+W fades, SW grass corner rounded off centre', () => {
+    const ops = roadTextureOps(3);
+    const g = grads(ops);
+    assert.equal(g.length, 2);
+    assert.ok(g.some((x) => x.args[1] === SIZE), 'south edge gradient');
+    assert.ok(g.some((x) => x.args[0] === 0 && x.args[2] > 0
+        && x.args[3] === 0), 'west edge gradient');
+    assertCornerArc(ops, 3);
+});
+
+test('road texture mask 6: two fades, NW grass corner rounded off centre', () => {
+    const ops = roadTextureOps(6);
+    assert.equal(grads(ops).length, 2);
+    assertCornerArc(ops, 6);
+});
+
+test('road texture mask 12: two fades, NE grass corner rounded off centre', () => {
+    const ops = roadTextureOps(12);
+    assert.equal(grads(ops).length, 2);
+    assertCornerArc(ops, 12);
+});
+
+test('road texture mask 9: two fades, SE grass corner rounded off centre', () => {
+    const ops = roadTextureOps(9);
+    assert.equal(grads(ops).length, 2);
+    assertCornerArc(ops, 9);
 });
 
 test('build.js passes node --check', () => {

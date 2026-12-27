@@ -25,10 +25,12 @@ headless smoke test for the assembled page. Commit savepoints as we go.
 
 ## Proofs (current)
 
-- `node --test games/speedway/test/` — 51 passing (vehicle physics, damage,
-  tilemap + track1 validation, race state machine, AI track-driving).
+- `node --test games/speedway/test/` — 70 passing (vehicle physics, damage,
+  tilemap + track1 validation, race state machine, AI track-driving, road
+  variants, props flags + placement, car mesh).
 - `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
   boots headless Chrome via CDP, auto-starts the race, asserts racing phase
+  + crash chain + checkpoint events + pause/resume/quit-to-title flow
   + no page errors + AI movement; saves tmp/sp-smoke.jpg.
 - Virtual-time caveat: Chrome's `--virtual-time-budget` starves RAF — the
   CDP harness runs in real time instead.
@@ -116,3 +118,19 @@ One owner per file.
   reset per user spec). Proof: 51/51 unit, smoke proves crash + ai-crash
   chains (both reset events) in-browser, zero errors; screenshot shows
   flags flanking the road.
+- 2026-12-27 — Round-4 batch (user feedback): corner rounding was inverted
+  — the grass disc was centred ON the tile corner and bulged onto the
+  asphalt; now grass fills the corner quadrant OUTSIDE an arc centred on
+  the tile centre, so the asphalt inner corner stays rounded (per-mask
+  tests pin centre/radius/angles; in-world screenshot + style judge SHIP).
+  Pause/quit flow: Esc opens a PAUSED panel (resume / quit to menu), Esc
+  resumes; `game.pause()`/`resume()` freeze the loop and silence the
+  engine; smoke proves open -> resume -> quit-to-title. Peer batches:
+  per-mask road textures with computed corner masks + seamless ribbon
+  (#23); cp events + flag pennant flash + pennant wave / bush sway / water
+  drift / tree sway (#25); car mesh detail — stripes, scoop, bumper,
+  lights, hubcaps, helmet (#26); track data: 30 arced checkpoints, 60
+  flags marched to road edges, 25 tire stacks, houses/fences/sign moved
+  off the road (#27). Proof: 70/70 unit, smoke green (crash chain + cp
+  events + pause flow, zero errors). Parked: start-straight zigzag notches
+  (layout, not rendering) per style-judge note.

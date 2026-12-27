@@ -98,6 +98,7 @@ export function buildTrack(track) {
 
     // Props: one instanced mesh per geometry part, matrices shared per prop.
     const byType = {};
+    let trees = null;
     for (const p of track.props) (byType[p.tile] = byType[p.tile] || []).push(p);
 
     function propMatrices(list) {
@@ -111,7 +112,7 @@ export function buildTrack(track) {
     }
 
     function instanced(geo, color, matrices, place) {
-        if (!matrices.length) return;
+        if (!matrices.length) return null;
         const mesh = new THREE.InstancedMesh(
             geo, new THREE.MeshLambertMaterial({ color }), matrices.length);
         const m = new THREE.Matrix4();
@@ -123,6 +124,7 @@ export function buildTrack(track) {
         });
         mesh.instanceMatrix.needsUpdate = true;
         group.add(mesh);
+        return mesh;
     }
 
     if (byType[6]) {
@@ -133,9 +135,18 @@ export function buildTrack(track) {
         };
         instanced(new THREE.CylinderGeometry(0.35, 0.45, 1.8, 6), 0x5d4326,
             mats, () => new THREE.Matrix4().makeTranslation(0, 0.9, 0));
-        instanced(new THREE.ConeGeometry(2.1, 5.2, 7), 0x2c5e22, mats,
-            (i) => new THREE.Matrix4().makeTranslation(0, 4.2, 0)
-                .scale(vary(i)));
+        const coneLocal = (i) => new THREE.Matrix4()
+            .makeTranslation(0, 4.2, 0).scale(vary(i));
+        const cones = instanced(
+            new THREE.ConeGeometry(2.1, 5.2, 7), 0x2c5e22, mats, coneLocal);
+        if (cones) {
+            trees = {
+                mesh: cones,
+                mats,
+                locals: mats.map((_, i) => coneLocal(i)),
+                phase: byType[6].map((p) => hash01(p.y, p.x) * Math.PI * 2),
+            };
+        }
     }
     if (byType[7]) {
         const mats = propMatrices(byType[7]);
@@ -170,6 +181,7 @@ export function buildTrack(track) {
     // Scenery props (houses/fence/bush/sign) come from props.js.
     const scenery = buildScenery(track);
     group.add(scenery.group);
+    const water = textures[TILE.WATER];
 
     function dispose() {
         const seen = new Set();
@@ -185,5 +197,23 @@ export function buildTrack(track) {
         group.clear();
     }
 
-    return { group, dispose };
+    // Ambient motion: scenery flags/bushes, water drift, tree sway. Called
+    // with an accumulating clock t (seconds); safe for any monotonic t.
+    const swayRot = new THREE.Matrix4();
+    const swayOut = new THREE.Matrix4();
+    function update(t) {
+        scenery.update(t);
+        if (water) water.offset.x = (t * 0.015) % 1;
+        if (trees) {
+            for (let k = 0; k < trees.mats.length; k++) {
+                swayRot.makeRotationZ(Math.sin(t + trees.phase[k]) * 0.04);
+                swayOut.multiplyMatrices(trees.mats[k], swayRot);
+                swayOut.multiply(trees.locals[k]);
+                trees.mesh.setMatrixAt(k, swayOut);
+            }
+            trees.mesh.instanceMatrix.needsUpdate = true;
+        }
+    }
+
+    return { group, dispose, flags: scenery.flags, update };
 }

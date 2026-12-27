@@ -54,6 +54,37 @@ test('checkpoints advance in order, lap on the last one', () => {
     assert.equal(r.state.phase, 'racing');
 });
 
+test('cp events carry the passed index; a parked car emits none', () => {
+    const r = createRace(track);
+    const c = car(0, 0);
+    r.reset([c]);
+    toRacing(r);
+    const cps = [];
+    for (let i = 0; i < 4; i++) {
+        const [x, z] = cpWorld(i);
+        c.v.x = x;
+        c.v.z = z;
+        for (const ev of r.update(1 / 120)) {
+            if (ev.type === 'cp') cps.push({ car: ev.car, cp: ev.cp });
+        }
+    }
+    // One cp event per checkpoint, in order; the lap emits the LAST index.
+    assert.deepEqual(cps, [
+        { car: 0, cp: 0 }, { car: 0, cp: 1 },
+        { car: 0, cp: 2 }, { car: 0, cp: 3 },
+    ]);
+    // Parked away from the next checkpoint: no further cp events.
+    c.v.x = 200;
+    c.v.z = 200;
+    let extra = 0;
+    for (let i = 0; i < 20; i++) {
+        for (const ev of r.update(1 / 120)) {
+            if (ev.type === 'cp') extra++;
+        }
+    }
+    assert.equal(extra, 0);
+});
+
 test('out-of-order checkpoints do not count', () => {
     const r = createRace(track);
     const c = car(0, 0);
