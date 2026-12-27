@@ -93,3 +93,10 @@ One owner per file.
   and explosion instead of a flashing car. Smoke harness captures a
   deterministic flame frame (tmp/sp-crash.jpg, 0.6 s into the crash).
   Proof: 45/45 unit, smoke chain + flame frame, zero errors.
+- 2026-12-27 — Camera band fix (user: bottom car left the screen in Y):
+  a tilted camera's ground band is asymmetric around the aim point, so the
+  aim now carries a band-centering bias (verified numerically for 0..165 m
+  separations), maxSpan 165 covers the rubber backstop, fog scales with
+  zoom. Graphics batch started (#20 road edge blends — writer; #21 houses/
+  fence/bush/sign scenery — writer; main wires TILE_DEFS/radii/track1.json).
+  2-player multiplayer parked per user — iterate with the AI first.
