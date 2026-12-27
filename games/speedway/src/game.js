@@ -343,6 +343,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const [pl, ai] = path.pair(snap.x, snap.z, p.dirX, p.dirZ,
             CONFIG.start.lateral);
         teleport(cars[0].v, pl);
+        if (autoDriver) autoDriver.syncTo(pl.x, pl.z, pl.heading);
         if (cars[1] && drivers[0]) {
             teleport(cars[1].v, ai);
             drivers[0].driver.syncTo(ai.x, ai.z, ai.heading);
