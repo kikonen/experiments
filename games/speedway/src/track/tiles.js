@@ -22,6 +22,12 @@ export const TILE_DEFS = {
     7: { name: 'boulder', grip: 0.6, solid: true, prop: true },
     8: { name: 'gate', grip: 1.0, prop: true },
     9: { name: 'tires', grip: 0.6, solid: true, prop: true },
+    10: { name: 'houseA', grip: 0.5, solid: true, prop: true },
+    11: { name: 'houseB', grip: 0.5, solid: true, prop: true },
+    12: { name: 'houseC', grip: 0.5, solid: true, prop: true },
+    13: { name: 'fence', grip: 0.5, solid: true, prop: true },
+    14: { name: 'bush', grip: 0.6, solid: true, prop: true },
+    15: { name: 'sign', grip: 0.5, solid: true, prop: true },
 };
 
 const SIZE = 128;
@@ -33,7 +39,7 @@ function mulberry32(seed) {
         a = (a + 0x6d2b79f5) | 0;
         let t = Math.imul(a ^ (a >>> 15), 1 | a);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        return ((t ^ (t >>> 14) >>> 0) / 4294967296);
     };
 }
 
@@ -80,12 +86,7 @@ function paintTile(ctx, id, rng) {
     }
 }
 
-function makeTexture(id, seed) {
-    const canvas = document.createElement('canvas');
-    canvas.width = SIZE;
-    canvas.height = SIZE;
-    const ctx = canvas.getContext('2d');
-    paintTile(ctx, id, mulberry32(seed));
+function finishTexture(canvas) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -95,11 +96,73 @@ function makeTexture(id, seed) {
     return tex;
 }
 
+function makeTexture(id, seed) {
+    const canvas = document.createElement('canvas');
+    canvas.width = SIZE;
+    canvas.height = SIZE;
+    const ctx = canvas.getContext('2d');
+    paintTile(ctx, id, mulberry32(seed));
+    return finishTexture(canvas);
+}
+
 // Ground tile textures for ids 0..5; props (6+) are meshes, not textures.
 export function createTileTextures() {
     const out = {};
     for (const key of Object.keys(PALETTES)) {
         out[Number(key)] = makeTexture(Number(key), 1337 + Number(key) * 101);
+    }
+    return out;
+}
+
+// Bit i set when the neighbour in direction i is ROAD:
+// 0 = north (row-1), 1 = east (col+1), 2 = south (row+1), 3 = west (col-1).
+// Out-of-bounds neighbours count as NOT road.
+export function roadMaskAt(tiles, cols, rows, col, row) {
+    const isRoad = (c, r) => c >= 0 && c < cols && r >= 0 && r < rows
+        && tiles[r * cols + c] === TILE.ROAD;
+    let mask = 0;
+    if (isRoad(col, row - 1)) mask |= 1;
+    if (isRoad(col + 1, row)) mask |= 2;
+    if (isRoad(col, row + 1)) mask |= 4;
+    if (isRoad(col - 1, row)) mask |= 8;
+    return mask;
+}
+
+// Gradient axis per mask bit; the canvas top row maps to north because the
+// plane UVs are Y-flipped by three's default flipY.
+const EDGE_LINES = [
+    [0, 0, 0, SIZE * 0.28],
+    [SIZE, 0, SIZE * 0.72, 0],
+    [0, SIZE, 0, SIZE * 0.72],
+    [0, 0, SIZE * 0.28, 0],
+];
+
+const GRASS_EDGE = 'rgba(63,125,51,'; // #3f7d33, fading from ~0.85 alpha
+
+function makeRoadTexture(mask, seed) {
+    const canvas = document.createElement('canvas');
+    canvas.width = SIZE;
+    canvas.height = SIZE;
+    const ctx = canvas.getContext('2d');
+    paintTile(ctx, TILE.ROAD, mulberry32(seed));
+    for (let bit = 0; bit < 4; bit++) {
+        if (!(mask & (1 << bit))) continue;
+        const grad = ctx.createLinearGradient(...EDGE_LINES[bit]);
+        grad.addColorStop(0, GRASS_EDGE + '0.85)');
+        grad.addColorStop(1, GRASS_EDGE + '0)');
+        ctx.fillStyle = grad;
+        // Clamped gradient: opaque at the edge, transparent past the band.
+        ctx.fillRect(0, 0, SIZE, SIZE);
+    }
+    return finishTexture(canvas);
+}
+
+// One asphalt texture per roadMaskAt mask (0..15) with grass-fade strips on
+// road-facing edges; the base matches the plain ROAD texture (same seed).
+export function createRoadTextures() {
+    const out = [];
+    for (let mask = 0; mask < 16; mask++) {
+        out.push(makeRoadTexture(mask, 1337 + TILE.ROAD * 101));
     }
     return out;
 }

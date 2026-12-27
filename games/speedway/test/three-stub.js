@@ -55,4 +55,8 @@ export { Group, BufferGeometry, BufferAttribute, PointsMaterial, Points,
 export const NormalBlending = 1;
 export const AdditiveBlending = 2;
 export const SRGBColorSpace = 'srgb';
+// Texture setup constants used by track/tiles.js (values mirror three.js).
+export const RepeatWrapping = 1000;
+export const NearestFilter = 1003;
+export const LinearMipmapLinearFilter = 1008;
 export default {};
