@@ -6,6 +6,7 @@
 //         { type: 'cp', car, cp }         car passed checkpoint index cp
 //         { type: 'lap', car, lap }       car index completed a lap
 //         { type: 'finish', car, time }   car index finished the race
+// state.lapTimes[i] holds per-lap seconds for car i (best-lap stats).
 
 const CP_RADIUS = 8; // meters, per architecture.md
 
@@ -28,7 +29,9 @@ export function createRace(track, opts = {}) {
         state: null,
 
         reset(carList) {
-            cars = carList.map((c) => ({ car: c, lap: 0, cp: 0 }));
+            cars = carList.map((c) => ({
+                car: c, lap: 0, cp: 0, lapAt: 0, lapTimes: [],
+            }));
             phase = 'countdown';
             countdown = 3;
             time = 0;
@@ -37,6 +40,7 @@ export function createRace(track, opts = {}) {
                 phase, countdown, time, laps,
                 order: order.slice(),
                 lapsDone: cars.map(() => 0),
+                lapTimes: cars.map(() => []),
             };
             return R.state;
         },
@@ -61,6 +65,7 @@ export function createRace(track, opts = {}) {
                 return ev;
             }
 
+            s.lapTimes = cars.map((c) => c.lapTimes);
             time += dt;
             s.time = time;
 
@@ -75,6 +80,8 @@ export function createRace(track, opts = {}) {
                 if (c.cp <= last) continue;
                 c.cp = 0;
                 c.lap++;
+                c.lapTimes.push(time - c.lapAt);
+                c.lapAt = time;
                 ev.push({ type: 'lap', car: i, lap: c.lap });
                 if (c.lap >= laps) {
                     phase = 'finished';

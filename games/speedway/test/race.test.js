@@ -156,3 +156,28 @@ test('reset returns a fresh state', () => {
     assert.equal(fresh.time, 0);
     assert.equal(r.state.time, 0);
 });
+
+test('lap times are recorded per car', () => {
+    const r = createRace(track);
+    const c = car(0, 0);
+    r.reset([c]);
+    toRacing(r);
+    // Lap 1: walk all four checkpoints with 0.25 s steps.
+    for (let i = 0; i < 4; i++) {
+        const [x, z] = cpWorld(i);
+        c.v.x = x;
+        c.v.z = z;
+        r.update(0.25);
+    }
+    r.update(0.5); // half a second of extra racing between the laps
+    for (let i = 0; i < 4; i++) {
+        const [x, z] = cpWorld(i);
+        c.v.x = x;
+        c.v.z = z;
+        r.update(0.25);
+    }
+    const times = r.state.lapTimes[0];
+    assert.equal(times.length, 2);
+    assert.ok(times.every((t) => t > 0), 'lap times positive');
+    assert.ok(times[1] > times[0], 'second lap slower (extra 0.5 s)');
+});

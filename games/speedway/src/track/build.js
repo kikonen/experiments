@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { TILE, createTileTextures, roadMaskAt, createRoadTextures } from './tiles.js';
+import {
+    TILE, createTileTextures, surfaceMaskAt, createSurfaceTextures,
+} from './tiles.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
@@ -41,17 +43,19 @@ export function buildTrack(track) {
 
     // One InstancedMesh per ground tile type (rock uses boxes, rest planes).
     const cells = {};
-    const roadCells = {};
+    const maskedCells = {};
+    const MASKED = [TILE.ROAD, TILE.DIRT, TILE.WATER];
     for (let row = 0; row < track.rows; row++) {
         for (let col = 0; col < track.cols; col++) {
             const id = track.tiles[row * track.cols + col];
             const cell = {
                 x: (col + 0.5) * ts, z: (row + 0.5) * ts,
             };
-            if (id === TILE.ROAD) {
-                const mask = roadMaskAt(
-                    track.tiles, track.cols, track.rows, col, row);
-                (roadCells[mask] = roadCells[mask] || []).push(cell);
+            if (MASKED.includes(id)) {
+                const mask = surfaceMaskAt(
+                    track.tiles, track.cols, track.rows, col, row, id);
+                const buckets = maskedCells[id] || (maskedCells[id] = {});
+                (buckets[mask] = buckets[mask] || []).push(cell);
                 continue;
             }
             (cells[id] = cells[id] || []).push(cell);
@@ -71,29 +75,30 @@ export function buildTrack(track) {
         } else {
             const geo = new THREE.PlaneGeometry(ts, ts);
             geo.rotateX(-Math.PI / 2);
-            const mat = new THREE.MeshLambertMaterial({
-                map: textures[id],
-                transparent: id === TILE.WATER,
-                opacity: id === TILE.WATER ? 0.82 : 1,
-            });
+            const mat = new THREE.MeshLambertMaterial({ map: textures[id] });
             const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
             instanceGrid(mesh, dummy, pts, TILE_Y[id]);
             group.add(mesh);
         }
     }
 
-    // Road cells split into per-mask buckets: one InstancedMesh per
-    // neighbour configuration so the grass/road seam fades, not jagged.
-    const roadTextures = createRoadTextures();
-    for (const key of Object.keys(roadCells)) {
-        const mask = Number(key);
-        const pts = roadCells[mask];
-        const geo = new THREE.PlaneGeometry(ts, ts);
-        geo.rotateX(-Math.PI / 2);
-        const mat = new THREE.MeshLambertMaterial({ map: roadTextures[mask] });
-        const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
-        instanceGrid(mesh, dummy, pts, TILE_Y[TILE.ROAD]);
-        group.add(mesh);
+    // Masked surfaces split into per-mask buckets: one InstancedMesh per
+    // neighbour configuration so the seam fades and corners round, not
+    // jagged. Water keeps its lower height; opaque, since there is no
+    // bed below it and translucency only reads as void.
+    for (const key of Object.keys(maskedCells)) {
+        const id = Number(key);
+        const texs = createSurfaceTextures(id);
+        for (const mkey of Object.keys(maskedCells[id])) {
+            const mask = Number(mkey);
+            const pts = maskedCells[id][mask];
+            const geo = new THREE.PlaneGeometry(ts, ts);
+            geo.rotateX(-Math.PI / 2);
+            const mat = new THREE.MeshLambertMaterial({ map: texs[mask] });
+            const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
+            instanceGrid(mesh, dummy, pts, TILE_Y[id]);
+            group.add(mesh);
+        }
     }
 
     // Props: one instanced mesh per geometry part, matrices shared per prop.
@@ -181,7 +186,6 @@ export function buildTrack(track) {
     // Scenery props (houses/fence/bush/sign) come from props.js.
     const scenery = buildScenery(track);
     group.add(scenery.group);
-    const water = textures[TILE.WATER];
 
     function dispose() {
         const seen = new Set();
@@ -194,19 +198,23 @@ export function buildTrack(track) {
         group.traverse((o) => {
             if (o.geometry) o.geometry.dispose();
         });
+        // Plain dirt/water textures never get a mesh (masked path takes them).
+        for (const key of Object.keys(textures)) textures[key].dispose();
         group.clear();
     }
 
-    // Ambient motion: scenery flags/bushes, water drift, tree sway. Called
-    // with an accumulating clock t (seconds); safe for any monotonic t.
+    // Ambient motion: scenery flags/bushes (pennant blink via hiddenCps),
+    // tree sway. Accumulating clock t; safe for any monotonic t.
     const swayRot = new THREE.Matrix4();
     const swayOut = new THREE.Matrix4();
-    function update(t) {
-        scenery.update(t);
-        if (water) water.offset.x = (t * 0.015) % 1;
+    function update(t, hiddenCps) {
+        scenery.update(t, hiddenCps);
         if (trees) {
             for (let k = 0; k < trees.mats.length; k++) {
-                swayRot.makeRotationZ(Math.sin(t + trees.phase[k]) * 0.04);
+                const ph = trees.phase[k];
+                const gust = Math.sin(t + ph)
+                    + 0.5 * Math.sin(2.3 * t + ph * 1.7);
+                swayRot.makeRotationZ(gust * 0.07);
                 swayOut.multiplyMatrices(trees.mats[k], swayRot);
                 swayOut.multiply(trees.locals[k]);
                 trees.mesh.setMatrixAt(k, swayOut);

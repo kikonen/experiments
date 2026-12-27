@@ -36,6 +36,7 @@ export const CONFIG = {
         stun: 2.0,        // penalty seconds for the slower car
         cooldown: 6.0,    // s before the rule may trip again
         notice: 3.0,      // disclaimer seconds on screen
+        spinTurns: 1,     // full mesh turns of the penalty donut
     },
     ai: [
         { name: 'easy', speed: 0.82, error: 0.30, rubber: 0.0 },

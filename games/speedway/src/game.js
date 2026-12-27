@@ -72,10 +72,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let aiSeamDone = false; // ?aicrash=1 test seam latch
     const CP_FLASH = 0.9;  // s a registered cp's flag pennants flash
     let cpFlash = [];      // s of flash left per checkpoint
-    let flashByCp = new Map(); // cp -> [pennant meshes]
     let sceneT = 0;        // scenery animation clock
     let sceneryUpdate = null;
-    let penaltySpin = null; // { car, t, ang } late-car indicator
+    let penaltySpin = null; // { car, t } late-car indicator
 
     let raf = 0;
     let running = false;
@@ -152,15 +151,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         cpFlash = new Array(track.checkpoints.length).fill(0);
         penaltySpin = null;
         sceneT = 0;
-        flashByCp = new Map();
         sceneryUpdate = trackBuilt && trackBuilt.update
             ? trackBuilt.update : null;
-        if (trackBuilt && trackBuilt.flags) {
-            for (const f of trackBuilt.flags) {
-                if (!flashByCp.has(f.cp)) flashByCp.set(f.cp, []);
-                flashByCp.get(f.cp).push(f.pennant);
-            }
-        }
 
         const ts = track.tileSize;
         const sx = track.start.x * ts;
@@ -466,7 +458,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         placePair(sv.x, sv.z, 0);
         if (slower === 0) stun = CONFIG.rubber.stun;
         else aiStun = CONFIG.rubber.stun;
-        penaltySpin = { car: slower, t: CONFIG.rubber.notice, ang: 0 };
+        penaltySpin = { car: slower, t: CONFIG.rubber.notice };
         rubberHold = 0;
         rubberCd = CONFIG.rubber.cooldown;
         if (hooks && hooks.setNotice) {
@@ -494,6 +486,15 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 logEvent('cp');
             } else if (e.type === 'lap' && e.car === 0) {
                 if (sfx) sfx.beep(660, 0.09);
+                if (hooks && hooks.showLap) {
+                    const next = e.lap + 1;
+                    if (next <= race.state.laps) {
+                        hooks.showLap({
+                            lap: next, laps: race.state.laps,
+                            final: next === race.state.laps,
+                        });
+                    }
+                }
             } else if (e.type === 'finish') {
                 const won = e.car === 0;
                 if (sfx) {
@@ -503,7 +504,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 }
                 if (music) music.stop();
                 if (hooks && hooks.showFinish) {
-                    hooks.showFinish({ won, time: e.time });
+                    const times = (race.state.lapTimes || [])[0] || [];
+                    hooks.showFinish({
+                        won, time: e.time,
+                        bestLap: times.length ? Math.min(...times) : null,
+                        pos: won ? 1 : cars.length, of: cars.length,
+                    });
                 }
             }
         }
@@ -612,25 +618,27 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 d.mesh.setPose(d.v, d.damage.state, dt);
             }
             sceneT += dt;
-            if (sceneryUpdate) sceneryUpdate(sceneT);
-            // registered checkpoints: flash their flag pennants
+            // registered checkpoints: blink their pennants hidden
+            const hiddenCps = [];
             for (let i = 0; i < cpFlash.length; i++) {
                 if (cpFlash[i] <= 0) continue;
                 cpFlash[i] -= dt;
-                const list = flashByCp.get(i) || [];
                 const on = cpFlash[i] > 0
                     && (((cpFlash[i] * 12) | 0) & 1) === 0;
-                for (const p of list) p.visible = on;
-                if (cpFlash[i] <= 0) {
-                    for (const p of list) p.visible = true;
-                }
+                if (!on) hiddenCps.push(i);
             }
+            if (sceneryUpdate) sceneryUpdate(sceneT, hiddenCps);
             if (penaltySpin) {
                 penaltySpin.t -= dt;
-                penaltySpin.ang += 9 * dt;
+                // Smoothstep donut over the notice: one eased turn that
+                // lands exactly on the heading — no runaway, no snap-back.
+                const k = Math.min(1, Math.max(0,
+                    1 - penaltySpin.t / CONFIG.rubber.notice));
+                const ang = k * k * (3 - 2 * k) * Math.PI * 2 *
+                    CONFIG.rubber.spinTurns;
                 const mesh = penaltySpin.car === 0 ? carMesh
                     : (drivers[0] ? drivers[0].mesh : null);
-                if (mesh) mesh.group.rotation.y += penaltySpin.ang;
+                if (mesh) mesh.group.rotation.y += ang;
                 if (penaltySpin.t <= 0) penaltySpin = null;
             }
             if (fx) fx.update(dt);

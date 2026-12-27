@@ -106,3 +106,32 @@ test('all props are inside the map', () => {
             `prop (${p.x}, ${p.y}) outside map in y`);
     }
 });
+
+test('trees and boulders keep clear of the road', () => {
+    const road = new Set([1]);
+    // Collision radii (tilemap.js PROP_RADIUS): tree 1.4 m, boulder 1.6 m.
+    // Tree canopies are ~2.7 m wide, so trunks stay >= 2.5 m and boulders
+    // >= 2 m from any road tile.
+    for (const p of track.props) {
+        if (p.tile === 6) {
+            assert.ok(nearestTileDist(p.x, p.y, road) > 2.5,
+                `tree (${p.x}, ${p.y}) too close to road`);
+        } else if (p.tile === 7) {
+            assert.ok(nearestTileDist(p.x, p.y, road) > 2.0,
+                `boulder (${p.x}, ${p.y}) too close to road`);
+        }
+    }
+});
+
+test('roadside density: plenty of scenery along the track', () => {
+    const count = (tile) => track.props.filter((p) => p.tile === tile).length;
+    assert.ok(count(6) >= 60, `trees ${count(6)} < 60`);
+    assert.ok(count(14) >= 30, `bushes ${count(14)} < 30`);
+    assert.ok(count(15) >= 12, `signs ${count(15)} < 12`);
+    assert.ok(count(13) >= 24, `fences ${count(13)} < 24`);
+    assert.ok(count(9) >= 40, `tires ${count(9)} < 40`);
+    const houses = track.props.filter((p) => HOUSES.has(p.tile)).length;
+    assert.ok(houses <= 12, `houses ${houses} > 12`);
+    assert.ok(track.props.length >= 260,
+        `total props ${track.props.length} < 260`);
+});

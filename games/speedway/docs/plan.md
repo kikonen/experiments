@@ -25,7 +25,7 @@ headless smoke test for the assembled page. Commit savepoints as we go.
 
 ## Proofs (current)
 
-- `node --test games/speedway/test/` — 70 passing (vehicle physics, damage,
+- `node --test games/speedway/test/` — 103 passing (vehicle physics, damage,
   tilemap + track1 validation, race state machine, AI track-driving, road
   variants, props flags + placement, car mesh).
 - `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
@@ -134,3 +134,25 @@ One owner per file.
   off the road (#27). Proof: 70/70 unit, smoke green (crash chain + cp
   events + pause flow, zero errors). Parked: start-straight zigzag notches
   (layout, not rendering) per style-judge note.
+- 2026-12-27 — Round-5 batch: penalty-spin runaway fixed — the rubber
+  donut is now one smoothstep turn over the notice window, applied as an
+  offset after setPose resets rotation (the old `ang += 9*dt` double-
+  integrated into a quadratic spin). Race stats: per-car lapTimes feed
+  the finish panel (best lap, position); the lap event drives a flag
+  popup with a FINAL LAP checkered variant; the podium chip stands on the
+  winner's block; win confetti (skipped under reduced-motion). Renderer:
+  surfaceMaskAt generalised — dirt and water get the same per-mask
+  buckets (rounded corners + seam fades) as asphalt; water turned opaque
+  (translucency over the void read as a hole) after the style judge
+  flagged it; water UV drift removed (per-mask textures are not
+  wrap-seamless); tree sway gets a two-frequency gust. Props instanced:
+  ~300-470 meshes -> 20 InstancedMeshes behind `update(t, hiddenCps)`
+  (the pennant blink now hides instances); track1 props 150 -> 273
+  placements. Judge flow: first pass FIX x5 — four items disproved by a
+  DOM probe (tmp/ui-probe.mjs: no edge glyphs, both podium chips present,
+  no stray stats node), the water item was real and got the opacity fix;
+  re-judge SHIP on the corner and water frames. An autopilot win is a
+  coin flip, so the confetti win panel is proven via a second
+  mountScreens instance (tmp/confetti-shot.mjs). Proof: 103/103 unit,
+  smoke green, shots in tmp/ (gitignored): title, lap popup, corner,
+  water, finish loss, finish win + confetti.

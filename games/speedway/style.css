@@ -72,6 +72,23 @@ body {
 
 .panel-title.won {
     color: var(--accent);
+    font-size: 1.7rem;
+    text-shadow: 3px 3px 0 #000;
+}
+
+/* --- title splash --------------------------------------------------------- */
+
+.splash {
+    margin: 0 0 16px;
+}
+
+.splash svg {
+    display: block;
+    width: 100%;
+    max-width: 300px;
+    height: auto;
+    margin: 0 auto;
+    border: 2px solid var(--line);
 }
 
 .logo {
@@ -290,9 +307,150 @@ input[type='range'] {
     z-index: 10;
 }
 
-.finish-time {
+/* --- lap popup ------------------------------------------------------------ */
+
+.lap-pop {
+    position: absolute;
+    left: 50%;
+    top: 30%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    pointer-events: none;
+    z-index: 10;
+}
+
+.lap-label {
+    text-align: left;
+}
+
+.lap-text {
+    font-weight: bold;
+    font-size: clamp(1.1rem, 5vw, 1.8rem);
+    letter-spacing: 0.1em;
+    text-shadow: 3px 3px 0 #000;
+}
+
+.lap-final {
+    font-weight: bold;
+    color: var(--accent);
+    font-size: clamp(1.5rem, 7vw, 2.4rem);
+    letter-spacing: 0.12em;
+    text-shadow: 3px 3px 0 #000;
+}
+
+.lap-pole {
+    position: relative;
+    width: 4px;
+    height: 58px;
+    background: var(--ink);
+    box-shadow: 2px 2px 0 #000;
+}
+
+.lap-pennant {
+    position: absolute;
+    left: 4px;
+    top: 2px;
+    width: 36px;
+    height: 24px;
+    background: var(--accent);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+    transform-origin: left center;
+}
+
+.lap-pennant.checkered {
+    width: 48px;
+    height: 32px;
+    background: repeating-conic-gradient(var(--ink) 0 25%, #101418 0 50%)
+        0 0 / 12px 12px;
+}
+
+.lap-pop.final .lap-pole {
+    height: 68px;
+}
+
+/* --- finish: podium, stats, confetti --------------------------------------- */
+
+.podium {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 10px;
+    margin: 4px 0 16px;
+}
+
+.podium-block {
+    width: 78px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding-top: 8px;
+    background: var(--bg);
+    border: 2px solid var(--line);
+}
+
+.pod-hi {
+    height: 100px;
+    border-color: var(--accent);
+}
+
+.pod-lo {
+    height: 66px;
+}
+
+.chip {
+    width: 36px;
+    height: 12px;
+}
+
+.chip-1 {
+    background: #d23c2a;
+}
+
+.chip-2 {
+    background: #2a7bd2;
+}
+
+.pod-num {
     color: var(--dim);
-    font-size: 1.1rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+}
+
+.finish-stats {
+    margin: 0 auto;
+    max-width: 280px;
+}
+
+.stat {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 4px;
+    border-bottom: 1px solid var(--line);
+}
+
+.stat-name {
+    color: var(--dim);
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+}
+
+.confetti {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.confetto {
+    position: absolute;
+    top: -10px;
+    width: 8px;
+    height: 8px;
 }
 
 .panel-error p {
@@ -306,6 +464,10 @@ input[type='range'] {
 @media (max-width: 480px) {
     .panel {
         padding: 18px 12px;
+    }
+
+    .splash {
+        margin-bottom: 10px;
     }
 
     .hud-item {
@@ -368,6 +530,35 @@ input[type='range'] {
 
         to {
             opacity: 0.55;
+        }
+    }
+
+    .lap-pennant {
+        animation: flag-wave 0.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes flag-wave {
+        from {
+            transform: skewY(-7deg) scaleX(0.92);
+        }
+
+        to {
+            transform: skewY(7deg) scaleX(1);
+        }
+    }
+
+    .confetto {
+        animation: confetti-fall linear forwards;
+    }
+
+    @keyframes confetti-fall {
+        from {
+            transform: translateY(0) rotate(0deg);
+        }
+
+        to {
+            transform: translateY(110vh) rotate(560deg);
+            opacity: 0.4;
         }
     }
 }

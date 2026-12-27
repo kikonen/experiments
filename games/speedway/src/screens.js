@@ -5,6 +5,14 @@ const CAR_COLORS = [
     '#d23c2a', '#2a7bd2', '#3aa655', '#e8b52d', '#8a4fd3', '#e07b28',
 ];
 const DIFFS = ['easy', 'normal', 'hard'];
+const CONFETTI_COLORS = [
+    '#e8b52d', '#d23c2a', '#2a7bd2', '#3aa655', '#d8e0d8', '#e07b28',
+];
+
+const SPLASH_COLORS = {
+    sky: '#161c22', road: '#1b2229', edge: '#2a343c', ink: '#d8e0d8',
+    dim: '#8a968a', accent: '#e8b52d', dark: '#0c0f12', red: '#d23c2a',
+};
 
 function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -38,15 +46,78 @@ function formatTime(sec) {
     return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
 }
 
+// chunky inline-SVG rally scene for the title: low sun, road, checkers, car
+function splashSvg() {
+    const c = SPLASH_COLORS;
+    const parts = [];
+    parts.push('<svg viewBox="0 0 300 96" role="img" ' +
+        'aria-label="rally car on a road under a low sun, checkered band">');
+    for (const [sx, sy] of [[18, 12], [58, 6], [132, 10], [226, 8], [272, 18]]) {
+        parts.push('<rect x="' + sx + '" y="' + sy +
+            '" width="2" height="2" fill="' + c.dim + '"/>');
+    }
+    parts.push('<rect x="28" y="34" width="3" height="58" fill="' + c.dim + '"/>');
+    parts.push('<polygon points="31,34 55,41 31,48" fill="' + c.accent + '"/>');
+    parts.push('<circle cx="150" cy="58" r="30" fill="' + c.accent + '"/>');
+    for (let y = 40; y <= 56; y += 8) {
+        parts.push('<rect x="112" y="' + y + '" width="76" height="3" ' +
+            'fill="' + c.sky + '"/>');
+    }
+    parts.push('<rect x="0" y="56" width="300" height="40" fill="' +
+        c.road + '"/>');
+    parts.push('<rect x="0" y="56" width="300" height="2" fill="' +
+        c.edge + '"/>');
+    for (let x = 8; x < 300; x += 44) {
+        if (x + 16 > 186 && x < 206) continue; // keep the band clear
+        parts.push('<rect x="' + x + '" y="76" width="16" height="3" ' +
+            'fill="' + c.dim + '"/>');
+    }
+    for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 2; col++) {
+            const fill = (row + col) % 2 === 0 ? c.ink : c.dark;
+            parts.push('<rect x="' + (191 + col * 5) + '" y="' +
+                (56 + row * 5) + '" width="5" height="5" fill="' +
+                fill + '"/>');
+        }
+    }
+    parts.push('<rect x="46" y="83" width="80" height="3" fill="' +
+        c.dark + '"/>');
+    parts.push('<rect x="50" y="68" width="72" height="11" fill="' +
+        c.red + '"/>');
+    parts.push('<rect x="66" y="60" width="34" height="8" fill="' +
+        c.red + '"/>');
+    parts.push('<rect x="70" y="62" width="11" height="5" fill="' +
+        c.sky + '"/>');
+    parts.push('<rect x="86" y="62" width="11" height="5" fill="' +
+        c.sky + '"/>');
+    parts.push('<rect x="76" y="56" width="12" height="4" fill="' +
+        c.dark + '"/>');
+    parts.push('<rect x="120" y="70" width="3" height="4" fill="' +
+        c.accent + '"/>');
+    for (const wx of [64, 108]) {
+        parts.push('<circle cx="' + wx + '" cy="80" r="7" fill="' +
+            c.dark + '"/>');
+        parts.push('<circle cx="' + wx + '" cy="80" r="2.5" fill="' +
+            c.dim + '"/>');
+    }
+    parts.push('</svg>');
+    return parts.join('');
+}
+
 export function mountScreens(hooks = {}) {
     const root = document.getElementById('overlay');
     const opts = load();
     let state = 'title';
     let optionsReturn = 'title';
+    const reduceMotion = !!(window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     // --- title -----------------------------------------------------------
     const title = el('section', 'panel screen-title');
+    const splash = el('div', 'splash');
+    splash.innerHTML = splashSvg();
     title.append(
+        splash,
         el('h1', 'logo', 'SPEEDWAY'),
         el('p', 'tagline', 'classic top-down rally · three.js · c64 spirit'),
         el('p', 'prompt', 'click or press Enter'),
@@ -149,13 +220,37 @@ export function mountScreens(hooks = {}) {
     // --- finish ----------------------------------------------------------
     const finish = el('section', 'panel screen-finish');
     const finishTitle = el('h2', 'panel-title', '');
-    const finishTime = el('p', 'finish-time', '');
+    const podium = el('div', 'podium');
+    const podHi = el('div', 'podium-block pod-hi');
+    const podLo = el('div', 'podium-block pod-lo');
+    const chipHi = el('span', 'chip chip-1');
+    const chipLo = el('span', 'chip chip-2');
+    podHi.append(chipHi, el('div', 'pod-num', '1st'));
+    podLo.append(chipLo, el('div', 'pod-num', '2nd'));
+    podium.append(podHi, podLo);
+    const statTime = el('span', 'stat-val', '');
+    const statBest = el('span', 'stat-val', '');
+    const statPos = el('span', 'stat-val', '');
+    function statRow(name, val) {
+        const row = el('div', 'stat');
+        row.append(el('span', 'stat-name', name), val);
+        return row;
+    }
+    const stats = el('div', 'finish-stats');
+    stats.append(
+        statRow('time', statTime),
+        statRow('best lap', statBest),
+        statRow('position', statPos),
+    );
+    const confetti = el('div', 'confetti');
+    confetti.setAttribute('aria-hidden', 'true');
     const finishBtns = el('div', 'btn-row');
     finishBtns.append(
         btn('restart', 'primary', () => hooks.onRestart && hooks.onRestart()),
         btn('menu', '', () => hooks.onQuit && hooks.onQuit()),
     );
-    finish.append(finishTitle, finishTime, finishBtns);
+    finish.append(finishTitle, podium, stats, confetti, finishBtns);
+    let confettiTimer = null;
 
     // --- pause -----------------------------------------------------------
     const pausePanel = el('section', 'panel screen-pause');
@@ -189,7 +284,23 @@ export function mountScreens(hooks = {}) {
     notice.hidden = true;
     let noticeTimer = null;
 
-    root.append(title, optionsPanel, finish, pausePanel, hud, countdown, notice);
+    // --- lap popup -------------------------------------------------------
+    const lapPop = el('div', 'lap-pop');
+    lapPop.hidden = true;
+    const lapPennant = el('div', 'lap-pennant');
+    const lapPole = el('div', 'lap-pole');
+    lapPole.append(lapPennant);
+    const lapText = el('div', 'lap-text', '');
+    const lapFinal = el('div', 'lap-final', 'FINAL LAP!');
+    lapFinal.hidden = true;
+    const lapLabel = el('div', 'lap-label');
+    lapLabel.append(lapText, lapFinal);
+    lapPop.append(lapPole, lapLabel);
+    let lapTimer = null;
+
+    root.append(
+        title, optionsPanel, finish, pausePanel, hud, countdown, notice, lapPop,
+    );
 
     // --- api -----------------------------------------------------------
     function show(name) {
@@ -202,6 +313,8 @@ export function mountScreens(hooks = {}) {
         if (name !== 'race') {
             setCountdown(null);
             notice.hidden = true;
+            clearTimeout(lapTimer);
+            lapPop.hidden = true;
         }
     }
 
@@ -254,11 +367,55 @@ export function mountScreens(hooks = {}) {
         }, seconds * 1000);
     }
 
+    function showLap(l = {}) {
+        clearTimeout(lapTimer);
+        const isFinal = !!l.final;
+        lapPop.classList.toggle('final', isFinal);
+        lapPennant.classList.toggle('checkered', isFinal);
+        lapFinal.hidden = !isFinal;
+        lapText.textContent = 'LAP ' + l.lap + '/' + l.laps;
+        lapPop.hidden = false;
+        lapTimer = setTimeout(() => {
+            lapPop.hidden = true;
+        }, 1800);
+    }
+
+    function launchConfetti() {
+        clearTimeout(confettiTimer);
+        confetti.textContent = '';
+        if (reduceMotion) return;
+        for (let i = 0; i < 36; i++) {
+            const s = el('span', 'confetto');
+            s.style.left = (Math.random() * 100).toFixed(1) + '%';
+            s.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+            s.style.animationDelay = (Math.random() * 0.5).toFixed(2) + 's';
+            s.style.animationDuration = (1.5 + Math.random() * 0.5).toFixed(2) + 's';
+            confetti.append(s);
+        }
+        // clear just after the longest piece lands, so the shower stops
+        confettiTimer = setTimeout(() => {
+            confetti.textContent = '';
+        }, 2600);
+    }
+
     function showFinish(r = {}) {
-        finishTitle.textContent = r.won ? 'YOU WIN!' : 'RACE OVER';
-        finishTitle.classList.toggle('won', !!r.won);
-        finishTime.textContent = 'time ' + formatTime(r.time);
+        const won = !!r.won;
+        finishTitle.textContent = won ? 'YOU WIN!' : 'RACE OVER';
+        finishTitle.classList.toggle('won', won);
+        // the chip matching pos stands on the taller block
+        chipHi.className = 'chip ' + (r.pos === 2 ? 'chip-2' : 'chip-1');
+        chipLo.className = 'chip ' + (r.pos === 2 ? 'chip-1' : 'chip-2');
+        statTime.textContent = formatTime(r.time);
+        statBest.textContent = formatTime(r.bestLap);
+        statPos.textContent = r.pos != null && r.of != null
+            ? 'P' + r.pos + ' of ' + r.of
+            : '--';
         show('finish');
+        if (won) launchConfetti();
+        else {
+            clearTimeout(confettiTimer);
+            confetti.textContent = '';
+        }
     }
 
     // --- keys & first gesture ------------------------------------------
@@ -291,12 +448,15 @@ export function mountScreens(hooks = {}) {
         setHud,
         setCountdown,
         setNotice,
+        showLap,
         showFinish,
         options: opts,
         dispose() {
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('pointerdown', onPointerDown);
             clearTimeout(noticeTimer);
+            clearTimeout(lapTimer);
+            clearTimeout(confettiTimer);
         },
     };
 }
