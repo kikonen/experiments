@@ -12,6 +12,7 @@ const STEER_GAIN = 2.2;
 const AVOID_RANGE = 10;      // m, forward rival detection range
 const AVOID_SHIFT = 2.5;     // m, lateral aim shift away from a rival
 const AVOID_LAT = 6;         // m, rival lateral band that counts as ahead
+const BRAKE_A = 6;           // m/s^2 assumed braking decel for corners
 const CORNER_MIN = 0.3;      // slowest corner factor
 const RUBBER_SPAN = 150;     // m of route gap that saturates rubber-banding
 
@@ -107,13 +108,19 @@ export function createAIDriver(track, opts = {}) {
         const aimAng = Math.atan2(az - v.z, ax - v.x);
         const steer = clamp(wrapAngle(aimAng - v.heading) * STEER_GAIN, -1, 1);
 
-        // Corner factor from the turn angle between path segments.
-        const seg1 = Math.atan2(a.z - v.z, a.x - v.x);
-        const seg2 = Math.atan2(ez, ex);
-        const turn = Math.abs(wrapAngle(seg2 - seg1));
-        const corner = clamp(1.05 - turn * 0.75, CORNER_MIN, 1);
+        // Corner factor from the turn angle at the waypoint where the two
+        // lookahead segments meet, relaxed by braking distance to it.
+        const c = cps[(wp + 2) % n];
+        const dir1 = Math.atan2(ez, ex);
+        const dir2 = Math.atan2(c.z - b.z, c.x - b.x);
+        const turn = Math.abs(wrapAngle(dir2 - dir1));
+        const cornerSpd = TOP_SPEED * diff.speed
+            * clamp(1.05 - turn * 0.75, CORNER_MIN, 1);
+        const dCorner = Math.max(0, Math.hypot(b.x - v.x, b.z - v.z) - WP_RADIUS);
+        const reach = Math.sqrt(cornerSpd * cornerSpd + 2 * BRAKE_A * dCorner);
+        const full = TOP_SPEED * diff.speed * rubber(rivals, v);
+        const target = Math.min(full, reach);
 
-        const target = TOP_SPEED * diff.speed * corner * rubber(rivals, v);
         const err = target - v.speed;
         const throttle = clamp(0.55 + err * 0.18, 0, 1);
         const brake = err < 0 ? clamp(-err * 0.25, 0, 1) : 0;
