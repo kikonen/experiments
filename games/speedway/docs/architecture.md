@@ -26,6 +26,7 @@ single quotes, small functions. Every JS file must pass `node --check`.
 | `src/ai/driver.js` | M2 (integration) |
 | `src/audio/music.js`, `sfx.js` | W4 audio |
 | `src/fx/particles.js` | M2 (integration) |
+| `test/` | main session |
 
 ## Track data — `track/track1.json`
 
@@ -191,6 +192,23 @@ integration once wave 1 modules exist.
 
 Single source of tunables: physics, damage, AI difficulties, camera, audio.
 Writers read it, never edit it; propose changes in the report instead.
+
+## Tests
+
+`games/speedway/test/` (owner: main session) — node's built-in runner, zero
+dependencies:
+
+    cd <worktree> && node --test games/speedway/test/
+
+- `vehicle.test.js`, `damage.test.js` — pure car modules: physics
+  invariants (terminal speed, braking, slip/drift, wall restitution, NaN
+  guards) and the damage model (accumulate, smoke, sticky burn, reset).
+- Planned: `tilemap.test.js` (validation + queries) once the track lands;
+  headless Chrome smoke test at integration (boots, zero console errors,
+  race flow runs). Audio and rendering are proven by the smoke test plus
+  human play — they are not unit-testable in node.
+
+Keep pure modules pure (no three.js/DOM imports) so they stay node-testable.
 
 ## Rules for writers
 
