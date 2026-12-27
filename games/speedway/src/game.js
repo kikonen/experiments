@@ -70,6 +70,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let rubberHold = 0;    // s the car gap has stayed beyond the limit
     let rubberCd = 0;      // s before the gap rule may trip again
     let aiSeamDone = false; // ?aicrash=1 test seam latch
+    const CP_FLASH = 0.9;  // s a registered cp's flag pennants flash
+    let cpFlash = [];      // s of flash left per checkpoint
+    let flashByCp = new Map(); // cp -> [pennant meshes]
+    let sceneT = 0;        // scenery animation clock
+    let sceneryUpdate = null;
+    let penaltySpin = null; // { car, t, ang } late-car indicator
 
     let raf = 0;
     let running = false;
@@ -143,6 +149,18 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         aiStun = 0;
         rubberHold = 0;
         rubberCd = 0;
+        cpFlash = new Array(track.checkpoints.length).fill(0);
+        penaltySpin = null;
+        sceneT = 0;
+        flashByCp = new Map();
+        sceneryUpdate = trackBuilt && trackBuilt.update
+            ? trackBuilt.update : null;
+        if (trackBuilt && trackBuilt.flags) {
+            for (const f of trackBuilt.flags) {
+                if (!flashByCp.has(f.cp)) flashByCp.set(f.cp, []);
+                flashByCp.get(f.cp).push(f.pennant);
+            }
+        }
 
         const ts = track.tileSize;
         const sx = track.start.x * ts;
@@ -448,10 +466,13 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         placePair(sv.x, sv.z, 0);
         if (slower === 0) stun = CONFIG.rubber.stun;
         else aiStun = CONFIG.rubber.stun;
+        penaltySpin = { car: slower, t: CONFIG.rubber.notice, ang: 0 };
         rubberHold = 0;
         rubberCd = CONFIG.rubber.cooldown;
         if (hooks && hooks.setNotice) {
-            hooks.setNotice('TOO SLOW! PENALTY & RESET',
+            hooks.setNotice(slower === 0
+                ? 'YOU WERE TOO SLOW! PENALTY & RESET'
+                : 'RIVAL WAS TOO SLOW! PENALTY & RESET',
                 CONFIG.rubber.notice);
         }
         logEvent('rubber-reset');
@@ -466,6 +487,11 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 }
                 if (sfx) sfx.countdown(e.n);
                 if (e.n === 0) goTimer = GO_SHOW;
+            } else if (e.type === 'cp') {
+                if (e.cp >= 0 && e.cp < cpFlash.length) {
+                    cpFlash[e.cp] = CP_FLASH;
+                }
+                logEvent('cp');
             } else if (e.type === 'lap' && e.car === 0) {
                 if (sfx) sfx.beep(660, 0.09);
             } else if (e.type === 'finish') {
@@ -585,6 +611,28 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             for (const d of drivers) {
                 d.mesh.setPose(d.v, d.damage.state, dt);
             }
+            sceneT += dt;
+            if (sceneryUpdate) sceneryUpdate(sceneT);
+            // registered checkpoints: flash their flag pennants
+            for (let i = 0; i < cpFlash.length; i++) {
+                if (cpFlash[i] <= 0) continue;
+                cpFlash[i] -= dt;
+                const list = flashByCp.get(i) || [];
+                const on = cpFlash[i] > 0
+                    && (((cpFlash[i] * 12) | 0) & 1) === 0;
+                for (const p of list) p.visible = on;
+                if (cpFlash[i] <= 0) {
+                    for (const p of list) p.visible = true;
+                }
+            }
+            if (penaltySpin) {
+                penaltySpin.t -= dt;
+                penaltySpin.ang += 9 * dt;
+                const mesh = penaltySpin.car === 0 ? carMesh
+                    : (drivers[0] ? drivers[0].mesh : null);
+                if (mesh) mesh.group.rotation.y += penaltySpin.ang;
+                if (penaltySpin.t <= 0) penaltySpin = null;
+            }
             if (fx) fx.update(dt);
             if (hud) hud.update(v, damage.state);
             // Frame both cars. A tilted camera's ground band is NOT
@@ -649,6 +697,26 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         }
     }
 
+    // Pause freezes the scene for the pause panel; music keeps playing,
+    // only the engine and skid loops are silenced.
+    function pause() {
+        if (!running) return;
+        running = false;
+        cancelAnimationFrame(raf);
+        if (sfx) {
+            sfx.engineOff();
+            sfx.skid(0);
+        }
+    }
+
+    function resume() {
+        if (running || !cars.length) return;
+        running = true;
+        last = performance.now();
+        acc = 0;
+        raf = requestAnimationFrame(frame);
+    }
+
     function dispose() {
         stop();
         window.removeEventListener('resize', resize);
@@ -658,5 +726,5 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         renderer.dispose();
     }
 
-    return { startRace, stop, dispose };
+    return { startRace, stop, pause, resume, dispose };
 }

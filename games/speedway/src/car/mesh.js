@@ -51,7 +51,11 @@ function makeWheel(tireMat, hubMat) {
         new THREE.CylinderGeometry(WHEEL_R * 0.55, WHEEL_R * 0.55,
             WHEEL_W + 0.02, 12), hubMat);
     hub.rotation.x = Math.PI / 2;
-    spin.add(tire, hub);
+    // hubcap disc proud of the tire reads as a light dot from above
+    const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, WHEEL_W + 0.06, 8), hubMat);
+    cap.rotation.x = Math.PI / 2;
+    spin.add(tire, hub, cap);
     return spin;
 }
 
@@ -74,6 +78,18 @@ export function createCarMesh(color = '#d23c2a') {
     });
     const lampMat = new THREE.MeshStandardMaterial({
         color: 0x201a08, emissive: 0xfff2c0, emissiveIntensity: 2,
+    });
+    const stripeMat = new THREE.MeshStandardMaterial({
+        color: 0xf0e6cf, roughness: 0.6,
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+        color: 0xf5ecc8, emissive: 0xfff2c0, emissiveIntensity: 0.7,
+    });
+    const tailMat = new THREE.MeshStandardMaterial({
+        color: 0x7a1010, emissive: 0xff2211, emissiveIntensity: 0.6,
+    });
+    const helmetMat = new THREE.MeshStandardMaterial({
+        color: 0xf2f2f2, roughness: 0.4,
     });
 
     const group = new THREE.Group();
@@ -113,6 +129,45 @@ export function createCarMesh(color = '#d23c2a') {
         lamp.position.set(0.5, 1.1, z);
         chassis.add(lamp);
     }
+
+    // twin cream stripes: full body run + a patch over the cabin roof
+    for (const z of [-0.38, 0.38]) {
+        const stripe = new THREE.Mesh(
+            new THREE.BoxGeometry(3.96, 0.06, 0.3), stripeMat);
+        stripe.position.set(0, 0.99, z);
+        chassis.add(stripe);
+        const roof = new THREE.Mesh(
+            new THREE.BoxGeometry(1.7, 0.05, 0.3), stripeMat);
+        roof.position.set(-0.2, 1.21, z);
+        chassis.add(roof);
+    }
+
+    const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, 0.34),
+        trimMat);
+    scoop.position.set(0.35, 1.24, 0);
+    chassis.add(scoop);
+
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 1.7),
+        trimMat);
+    bumper.position.set(2.06, 0.55, 0);
+    chassis.add(bumper);
+
+    for (const z of [-0.6, 0.6]) {
+        const head = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.14, 0.32), headMat);
+        head.position.set(1.98, 0.8, z);
+        chassis.add(head);
+        const tail = new THREE.Mesh(
+            new THREE.BoxGeometry(0.12, 0.13, 0.32), tailMat);
+        tail.position.set(-2.02, 0.78, z);
+        chassis.add(tail);
+    }
+
+    // helmet dot pokes above the cabin roofline so it reads from above
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6),
+        helmetMat);
+    helmet.position.set(-0.55, 1.16, 0);
+    chassis.add(helmet);
 
     const spins = [];
     const steers = [];
@@ -186,6 +241,7 @@ export function createCarMesh(color = '#d23c2a') {
         });
         for (const g of geos) g.dispose();
         for (const m of mats) m.dispose();
+        group.clear();
     }
 
     return { group, setPose, setBurn, dispose };

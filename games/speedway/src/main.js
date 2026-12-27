@@ -48,6 +48,12 @@ function main() {
             if (game) game.stop();
             screens.show('title');
         },
+        onPause() {
+            if (game) game.pause();
+        },
+        onResume() {
+            if (game) game.resume();
+        },
     });
 
     screens.show('title');

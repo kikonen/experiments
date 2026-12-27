@@ -3,6 +3,7 @@
 // state.phase === 'countdown' and consumes the event list.
 //
 // Events: { type: 'countdown', n }        n = 2, 1, 0 ('GO!')
+//         { type: 'cp', car, cp }         car passed checkpoint index cp
 //         { type: 'lap', car, lap }       car index completed a lap
 //         { type: 'finish', car, time }   car index finished the race
 
@@ -69,6 +70,7 @@ export function createRace(track, opts = {}) {
                 const dx = c.car.v.x - cp.x;
                 const dz = c.car.v.z - cp.z;
                 if (dx * dx + dz * dz > r2) continue;
+                ev.push({ type: 'cp', car: i, cp: c.cp });
                 c.cp++;
                 if (c.cp <= last) continue;
                 c.cp = 0;

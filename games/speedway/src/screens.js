@@ -56,7 +56,7 @@ export function mountScreens(hooks = {}) {
         ['arrows / wasd', 'drive & steer'],
         ['space', 'handbrake drift'],
         ['enter', 'start race'],
-        ['esc', 'close options'],
+        ['esc', 'pause race / close options'],
     ];
     for (const [k, d] of rows) {
         const li = el('li');
@@ -157,6 +157,18 @@ export function mountScreens(hooks = {}) {
     );
     finish.append(finishTitle, finishTime, finishBtns);
 
+    // --- pause -----------------------------------------------------------
+    const pausePanel = el('section', 'panel screen-pause');
+    pausePanel.append(el('h2', 'panel-title', 'PAUSED'));
+    const pauseBtns = el('div', 'btn-row');
+    pauseBtns.append(
+        btn('resume', 'primary', () => resumeRace()),
+        btn('quit to menu', '', () => hooks.onQuit && hooks.onQuit()),
+    );
+    pausePanel.append(
+        pauseBtns, el('p', 'prompt', 'esc resumes'),
+    );
+
     // --- race hud ----------------------------------------------------------
     const hud = el('div', 'hud');
     hud.hidden = true;
@@ -177,7 +189,7 @@ export function mountScreens(hooks = {}) {
     notice.hidden = true;
     let noticeTimer = null;
 
-    root.append(title, optionsPanel, finish, hud, countdown, notice);
+    root.append(title, optionsPanel, finish, pausePanel, hud, countdown, notice);
 
     // --- api -----------------------------------------------------------
     function show(name) {
@@ -185,6 +197,7 @@ export function mountScreens(hooks = {}) {
         title.hidden = name !== 'title';
         optionsPanel.hidden = name !== 'options';
         finish.hidden = name !== 'finish';
+        pausePanel.hidden = name !== 'pause';
         hud.hidden = name !== 'race';
         if (name !== 'race') {
             setCountdown(null);
@@ -199,6 +212,18 @@ export function mountScreens(hooks = {}) {
 
     function startRace() {
         hooks.onStart && hooks.onStart(opts);
+    }
+
+    function pauseRace() {
+        if (state !== 'race') return;
+        hooks.onPause && hooks.onPause();
+        show('pause');
+    }
+
+    function resumeRace() {
+        if (state !== 'pause') return;
+        show('race');
+        hooks.onResume && hooks.onResume();
     }
 
     function setHud(h = {}) {
@@ -243,6 +268,10 @@ export function mountScreens(hooks = {}) {
             if (e.target.closest && e.target.closest('button')) return;
             e.preventDefault();
             startRace();
+        } else if (e.key === 'Escape' && state === 'race') {
+            pauseRace();
+        } else if (e.key === 'Escape' && state === 'pause') {
+            resumeRace();
         } else if (e.key === 'Escape' && state === 'options') {
             show(optionsReturn || 'title');
         }

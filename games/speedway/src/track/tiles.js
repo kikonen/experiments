@@ -140,14 +140,56 @@ const EDGE_LINES = [
 
 const GRASS_EDGE = 'rgba(63,125,51,'; // #3f7d33, fading from ~0.85 alpha
 
+// Corner masks (two orthogonal road bits): grass bite at the corner
+// between the two NON-road edges, in canvas coords.
+const GRASS_BITE_CORNER = {
+    3: [0, SIZE],   // roads N|E, non-road S,W -> SW corner
+    6: [0, 0],      // roads E|S, non-road N,W -> NW corner
+    12: [SIZE, 0],  // roads S|W, non-road N,E -> NE corner
+    9: [SIZE, SIZE], // roads W|N, non-road S,E -> SE corner
+};
+
+const GRASS = PALETTES[TILE.GRASS];
+
+// Grass corner: the curved triangle between the tile corner and a quarter
+// arc of radius SIZE/2 centred on the tile centre. The arc is the asphalt
+// boundary, so the road corner stays rounded and no green lands on it.
+function drawGrassBite(ctx, cx, cy, rng) {
+    const ox = SIZE / 2;
+    const oy = SIZE / 2;
+    const r = SIZE / 2;
+    // Tangent points where the arc meets the two edges at the corner.
+    const a1 = Math.atan2(0, cx - ox);
+    const a2 = Math.atan2(cy - oy, 0);
+    const ac = Math.atan2(cy - oy, cx - ox); // corner direction from centre
+    // Sweep the pi/2 way that passes through the corner direction.
+    const ccw = ((ac - a1 + Math.PI * 2) % (Math.PI * 2)) > Math.PI;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx, oy);
+    ctx.arc(ox, oy, r, a1, a2, ccw);
+    ctx.closePath();
+    ctx.clip();
+    ctx.fillStyle = GRASS.base;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rng, 14, GRASS.specks, 0.8, 2.4, 0.8);
+    ctx.restore();
+}
+
 function makeRoadTexture(mask, seed) {
     const canvas = document.createElement('canvas');
     canvas.width = SIZE;
     canvas.height = SIZE;
     const ctx = canvas.getContext('2d');
-    paintTile(ctx, TILE.ROAD, mulberry32(seed));
+    const rng = mulberry32(seed);
+    paintTile(ctx, TILE.ROAD, rng);
+    const corner = GRASS_BITE_CORNER[mask];
+    if (corner) drawGrassBite(ctx, corner[0], corner[1], rng);
+    // Grass fade only where the neighbour is NOT road: connected edges
+    // stay full road so the ribbon has no seams.
     for (let bit = 0; bit < 4; bit++) {
-        if (!(mask & (1 << bit))) continue;
+        if (mask & (1 << bit)) continue;
         const grad = ctx.createLinearGradient(...EDGE_LINES[bit]);
         grad.addColorStop(0, GRASS_EDGE + '0.85)');
         grad.addColorStop(1, GRASS_EDGE + '0)');
@@ -158,8 +200,8 @@ function makeRoadTexture(mask, seed) {
     return finishTexture(canvas);
 }
 
-// One asphalt texture per roadMaskAt mask (0..15) with grass-fade strips on
-// road-facing edges; the base matches the plain ROAD texture (same seed).
+// One asphalt texture per roadMaskAt mask (0..15): grass-fade strips on
+// non-road edges plus rounded corner bites; base matches ROAD (same seed).
 export function createRoadTextures() {
     const out = [];
     for (let mask = 0; mask < 16; mask++) {
