@@ -119,11 +119,20 @@ export function mountScreens(hooks = {}) {
     // --- title -----------------------------------------------------------
     const title = el('section', 'panel screen-title');
     const splash = el('div', 'splash');
-    splash.innerHTML = splashSvg();
-    title.append(
-        splash,
+    const photo = el('img', 'splash-photo');
+    photo.src = 'speedway-preview.jpg';
+    photo.alt = 'red rally car drifting through a gravel corner';
+    photo.addEventListener('error', () => {
+        splash.innerHTML = splashSvg();
+    }, { once: true });
+    const splashOverlay = el('div', 'splash-overlay');
+    splashOverlay.append(
         el('h1', 'logo', 'SPEEDWAY'),
         el('p', 'tagline', 'classic top-down rally · three.js · c64 spirit'),
+    );
+    splash.append(photo, splashOverlay);
+    title.append(
+        splash,
         el('p', 'prompt', 'click or press Enter'),
     );
     const controls = el('ul', 'controls');

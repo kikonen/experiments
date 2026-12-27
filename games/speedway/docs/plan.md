@@ -185,4 +185,8 @@ One owner per file.
   approved take A v7 as-is, shipped as `speedway-preview.jpg` + the
   root index card. B (infinity key art) parked: retry via img2img/
   ControlNet from a game frame, or an SDXL/Flux checkpoint.
+  Follow-up (user ask): the same photo is now the title screen's big
+  splash — 640px panel, 40vh-capped 16:9 hero, logo + tagline on a
+  bottom gradient, SVG fallback on load error; judge SHIP 8.5 after
+  two fixes (15px overflow scrollbar, blink floor 0.15 -> 0.65).
 
