@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { TILE, createTileTextures } from './tiles.js';
+import { TILE, createTileTextures, roadMaskAt, createRoadTextures } from './tiles.js';
+import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
 // z-fighting where they meet. Water sits slightly lower and is see-through.
@@ -40,12 +41,20 @@ export function buildTrack(track) {
 
     // One InstancedMesh per ground tile type (rock uses boxes, rest planes).
     const cells = {};
+    const roadCells = {};
     for (let row = 0; row < track.rows; row++) {
         for (let col = 0; col < track.cols; col++) {
             const id = track.tiles[row * track.cols + col];
-            (cells[id] = cells[id] || []).push({
+            const cell = {
                 x: (col + 0.5) * ts, z: (row + 0.5) * ts,
-            });
+            };
+            if (id === TILE.ROAD) {
+                const mask = roadMaskAt(
+                    track.tiles, track.cols, track.rows, col, row);
+                (roadCells[mask] = roadCells[mask] || []).push(cell);
+                continue;
+            }
+            (cells[id] = cells[id] || []).push(cell);
         }
     }
     for (const key of Object.keys(cells)) {
@@ -71,6 +80,20 @@ export function buildTrack(track) {
             instanceGrid(mesh, dummy, pts, TILE_Y[id]);
             group.add(mesh);
         }
+    }
+
+    // Road cells split into per-mask buckets: one InstancedMesh per
+    // neighbour configuration so the grass/road seam fades, not jagged.
+    const roadTextures = createRoadTextures();
+    for (const key of Object.keys(roadCells)) {
+        const mask = Number(key);
+        const pts = roadCells[mask];
+        const geo = new THREE.PlaneGeometry(ts, ts);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshLambertMaterial({ map: roadTextures[mask] });
+        const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
+        instanceGrid(mesh, dummy, pts, TILE_Y[TILE.ROAD]);
+        group.add(mesh);
     }
 
     // Props: one instanced mesh per geometry part, matrices shared per prop.
@@ -143,6 +166,10 @@ export function buildTrack(track) {
                 () => new THREE.Matrix4().makeTranslation(0, 0.22 + k * 0.44, 0));
         }
     }
+
+    // Scenery props (houses/fence/bush/sign) come from props.js.
+    const scenery = buildScenery(track);
+    group.add(scenery.group);
 
     function dispose() {
         const seen = new Set();

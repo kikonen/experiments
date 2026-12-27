@@ -1,7 +1,10 @@
 import { TILE, TILE_DEFS } from './tiles.js';
 
 // Collision radii (m) for solid props; point props use these in solidPropAt.
-const PROP_RADIUS = { 6: 1.4, 7: 1.6, 9: 1.1 };
+const PROP_RADIUS = {
+    6: 1.4, 7: 1.6, 9: 1.1,
+    10: 4.4, 11: 4.4, 12: 4.4, 13: 1.2, 14: 0.9, 15: 0.5,
+};
 
 function bad(msg) {
     throw new Error(`Invalid track data: ${msg}`);
