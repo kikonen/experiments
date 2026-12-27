@@ -78,8 +78,41 @@ body {
 
 /* --- title splash --------------------------------------------------------- */
 
+.screen-title {
+    width: min(640px, calc(100% - 32px));
+}
+
+.splash-photo {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 2px solid var(--line);
+    max-height: 40vh;
+}
+
+.splash-overlay {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    bottom: 2px;
+    padding: 30px 12px 10px;
+    background: linear-gradient(180deg, transparent, rgba(8, 10, 12, 0.78) 62%);
+    pointer-events: none;
+}
+
+.splash-overlay .logo {
+    margin: 0;
+    font-size: clamp(2rem, 8vw, 3.4rem);
+}
+
+.splash-overlay .tagline {
+    margin: 2px 0 0;
+}
+
 .splash {
-    margin: 0 0 16px;
+    margin: 0 0 12px;
+    position: relative;
 }
 
 .splash svg {
@@ -113,7 +146,7 @@ body {
 
 .controls {
     list-style: none;
-    margin: 0 0 20px;
+    margin: 0 0 16px;
     padding: 0;
     color: var(--dim);
     font-size: 0.8rem;
@@ -499,7 +532,7 @@ input[type='range'] {
 
         56%,
         100% {
-            opacity: 0.15;
+            opacity: 0.65;
         }
     }
 
