@@ -56,7 +56,7 @@ export function buildTrack(track) {
             const mat = new THREE.MeshLambertMaterial({ color: TILE_COLOR[id] });
             const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
             instanceGrid(mesh, dummy, pts, 0.6, (d, p) => {
-                d.rotation.y = hash01(p.x, p.z) * 0.4 - 0.2;
+                d.rotation.y = hash01(p.x, p.z) * 0.12 - 0.06;
             });
             group.add(mesh);
         } else {
