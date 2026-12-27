@@ -117,6 +117,18 @@ wallHit(v, nx, nz, impactSpeed) -> void
 // damage meter lives in damage.js (v.damage is a convenience mirror).
 ```
 
+### `fx/particles.js` (main session)
+
+```js
+createParticles() -> { group, smoke(x, z, level), sparks(x, z, n),
+    fire(x, z, on), burst(x, z), explode(x, z), update(dt), dispose() }
+```
+
+Three pools: smoke (NormalBlending), sparks (small additive), fire (big
+3.2 m additive sprites — explosion fireball + burn column, readable from
+the chase cam). `explode()` = one-shot fireball dome + burst cloud;
+`fire(x, z, true)` sustains the burn column at a position.
+
 ### `car/controls.js` (W3)
 
 ```js
@@ -205,17 +217,20 @@ createGame({ canvas, options }) -> { startRace(opts), stop(), dispose() }
 Owns renderer/scene/lights/camera, the RAF + fixed-step update (1/120 s
 substeps, frame dt clamped to 50 ms) and the wiring input -> vehicle/ai ->
 race -> mesh -> fx -> hud -> audio. Also owns the C64-style crash/penalty
-state machine: big hits or burned-out damage spin the player car out, then
-both cars reset onto the road before the crash site (stun penalty); a car
-gap beyond `rubber.gap` penalises the slower car and resets both side by
-side. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
+state machine: big hits or burned-out damage spin the player car out
+(explode() fireball + burn column), then BOTH cars reset onto the road
+before the crash site with an equal restart (no stun handicap). The
+camera frames both cars — midpoint aim, pull-back with separation, capped
+at `camera.maxSpan` — so neither escapes the screen; a gap beyond
+`rubber.gap` (backstop past the camera's reach) penalises the slower car
+and resets both side by side. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
 ?crash (forces a crash shortly after GO).
 
 ### `src/config.js` (main session, read-only)
 
 Single source of tunables: physics, damage, AI difficulties, camera,
 audio, and the gameplay batch: `start.lateral` (grid offset), `crash.*`
-(trigger severity, spin-out, penalty stun, respawn) and `rubber.*`
+(trigger severity, spin-out, equal respawn) and `rubber.*`
 (off-screen gap limit, hold time, penalty, cooldown).
 Writers read it, never edit it; propose changes in the report instead.
 
