@@ -99,7 +99,7 @@ export function createPath(track) {
             return { x, z };
         }
         // minGrip > 0 prefers high-grip ground (respawns land on the road);
-        // fall back to any free ground rather than returning a solid point.
+        // falls back to any free ground; the input point is the last resort.
         const hit = snapRing(x, z, minGrip) ||
             (minGrip > 0 ? snapRing(x, z, 0) : null);
         return hit ? { x: hit.x, z: hit.z } : { x, z };
