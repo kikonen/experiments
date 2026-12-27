@@ -25,9 +25,10 @@ headless smoke test for the assembled page. Commit savepoints as we go.
 
 ## Proofs (current)
 
-- `node --test games/speedway/test/` — 103 passing (vehicle physics, damage,
-  tilemap + track1 validation, race state machine, AI track-driving, road
-  variants, props flags + placement, car mesh).
+- `node --test games/speedway/test/` — 130 passing (vehicle physics, damage,
+  tilemap + track1 + track2 validation, deck-render buckets and ramp
+  quads, race state machine, AI track-driving, road variants, props
+  flags + placement, car mesh).
 - `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
   boots headless Chrome via CDP, auto-starts the race, asserts racing phase
   + crash chain + checkpoint events + pause/resume/quit-to-title flow
@@ -156,3 +157,26 @@ One owner per file.
   mountScreens instance (tmp/confetti-shot.mjs). Proof: 103/103 unit,
   smoke green, shots in tmp/ (gitignored): title, lap popup, corner,
   water, finish loss, finish win + confetti.
+- 2026-12-28 — Round-6 batch: second track + selector. Concept B
+  "Overpass Eight" (`src/track/track2.json`, 48x36, elev layer max 6 m)
+  crosses itself once with the 2D-layer fudge from `docs/track-design.md`;
+  track1 "Sandpit Ring" stays as the regression baseline and the
+  zero-elev control. Renderer: bilinear `elevAt` + elev validation in
+  tilemap.js; `surfaceMaskAt` seam rule — same-id neighbours 4 m or more
+  apart are not surface-continuous (the crossing first rendered as a
+  tilted ramp because the under-deck trunk counted as continuation);
+  tilted ramp quads + chevrons, auto rails, shadow quads, masked-bucket
+  lift, plain-ground buckets lift by cell height; props, car, camera and
+  particles honour Y; `cp.h` gates capture per layer (race, driver,
+  syncTo, roadSnap). `src/track/tiledefs.js` keeps race/path/tilemap
+  three-free so node tests still load them. Options panel gains a track
+  row (default Overpass Eight); `game.loadWorld` disposes the old track
+  and reloads on change; startRace reloads when `opts.track` differs.
+  Tests: +27 — deck-render (flat plateau over the trunk, ramp quads,
+  chevrons, lifted shoulder) and track2 (geometry, elev bilinear + edge
+  clamp, per-layer CP capture, props clearance, AI 3 laps): 130/130.
+  Proof: CDP selector probe (tmp/selector-shot.mjs, gitignored) —
+  default boot fetches track2.json, the options row toggles and
+  persists track1, restart fetches track1.json, zero console errors;
+  shots in tmp/ (gitignored): track2 race, options row, track1 race.
+
