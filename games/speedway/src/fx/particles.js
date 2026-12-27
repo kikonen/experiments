@@ -8,6 +8,7 @@ const SMOKE_RATE = 26;    // puffs per second at level 1
 const SMOKE_ALPHA = 0.5;
 const SPARK_GRAV = -20;   // m/s^2
 const SPARK_LIFE_MAX = 0.55;
+const SMOKE_STALE = 0.3;  // s without a smoke() call -> drain the source
 const FIRE_RATE = 150;    // particles per second per burning car
 const FIRE_LIFE = 0.55;
 
@@ -132,12 +133,13 @@ export function createParticles() {
         const key = Math.round(x * 2) + ':' + Math.round(z * 2);
         let s = smokeSources.get(key);
         if (!s) {
-            s = { x, z, level: 0, acc: 0 };
+            s = { x, z, level: 0, acc: 0, t: clock };
             smokeSources.set(key, s);
         }
         s.x = x;
         s.z = z;
         s.level = Math.min(1, Math.max(0, level));
+        s.t = clock;
     }
 
     function sparks(x, z, n) {
@@ -164,8 +166,11 @@ export function createParticles() {
 
         // Drain the smoke sources: dt * level * rate, whole puffs only.
         for (const [key, s] of smokeSources) {
+            const stale = clock - s.t > SMOKE_STALE;
+            if (stale) s.level = 0; // no recent call: stop emitting here
             if (s.level <= 0.01) {
-                if (s.acc < 0.05) smokeSources.delete(key);
+                // stale sources drop their sub-puff fraction and go at once
+                if (stale || s.acc < 0.05) smokeSources.delete(key);
                 continue;
             }
             s.acc += dt * s.level * SMOKE_RATE;
