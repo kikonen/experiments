@@ -88,11 +88,11 @@ export function createParticles() {
     let fireAcc = 0;
     let clock = 0;
 
-    function emitSmokePuff(x, z) {
+    function emitSmokePuff(x, z, spread = 0.25) {
         const i = take(ss);
-        ss.x[i] = x + rand(-0.25, 0.25);
+        ss.x[i] = x + rand(-spread, spread);
         ss.y[i] = 0.15;
-        ss.z[i] = z + rand(-0.25, 0.25);
+        ss.z[i] = z + rand(-spread, spread);
         ss.vx[i] = rand(-0.5, 0.5);
         ss.vy[i] = rand(1.0, 2.0);
         ss.vz[i] = rand(-0.5, 0.5);
@@ -145,6 +145,12 @@ export function createParticles() {
 
     function sparks(x, z, n) {
         for (let k = 0; k < n; k++) emitSpark(x, z);
+    }
+
+    // One-shot crash cloud: wide smoke puff plus a spark ring.
+    function burst(x, z) {
+        for (let k = 0; k < 14; k++) emitSmokePuff(x, z, 1.1);
+        sparks(x, z, 18);
     }
 
     function fire(x, z, on) {
@@ -258,5 +264,5 @@ export function createParticles() {
         group.clear();
     }
 
-    return { group, smoke, sparks, fire, update, dispose };
+    return { group, smoke, sparks, fire, burst, update, dispose };
 }

@@ -1,7 +1,8 @@
 // Headless smoke test (real time, CDP — no virtual-time RAF starvation).
-// Boots the game with ?auto=1&autotest=1&autopilot=1 in headless Chrome, waits, then
-// asserts: race reached the racing phase, no page errors. Saves a
-// screenshot to tmp/sp-smoke.jpg and prints the last state log.
+// Boots the game with ?auto=1&autotest=1&autopilot=1&crash=1 in headless
+// Chrome, waits, then asserts: race reached the racing phase, the forced
+// crash produced its crash + crash-reset events, and no page errors.
+// Saves a screenshot to tmp/sp-smoke.jpg and prints the last state log.
 //
 // Usage:  bin/serve 8123 &   (from the worktree root)
 //         node games/speedway/test/smoke-headless.mjs [waitSeconds]
@@ -15,7 +16,8 @@ const PORT = Number(process.env.SMOKE_PORT || 9333);
 const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:8123';
 const CHROME = process.env.CHROME ||
     'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PAGE_URL = BASE + '/games/speedway/?auto=1&autotest=1&autopilot=1';
+const PAGE_URL =
+    BASE + '/games/speedway/?auto=1&autotest=1&autopilot=1&crash=1';
 
 const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
@@ -43,12 +45,14 @@ let nextId = 0;
 const pending = new Map();
 const errors = [];
 const states = [];
+const events = [];
 
 function noteText(type, text) {
     if (type === 'error') errors.push(text);
     if (text.startsWith('speedway:state ')) {
         try { states.push(JSON.parse(text.slice(15))); } catch { }
     }
+    if (text.startsWith('speedway:event ')) events.push(text.slice(15));
 }
 
 ws.onmessage = (m) => {
@@ -95,6 +99,7 @@ chrome.kill();
 const last = states[states.length - 1] || null;
 const phases = [...new Set(states.map((s) => s.phase))];
 console.log('states:', states.length, 'phases:', phases.join('->'));
+console.log('events:', events.length ? events.join(',') : 'none');
 console.log('last:', JSON.stringify(last));
 console.log('errors:', errors.length ? errors : 'none');
 console.log('screenshot: tmp/sp-smoke.jpg', png.length, 'bytes');
@@ -105,9 +110,13 @@ if (!last || last.phase !== 'racing') {
     console.error('SMOKE FAIL: race never reached the racing phase');
     process.exit(1);
 }
+if (!events.includes('crash') || !events.includes('crash-reset')) {
+    console.error('SMOKE FAIL: crash/crash-reset events missing');
+    process.exit(1);
+}
 if (errors.length) {
     console.error('SMOKE FAIL: page errors present');
     process.exit(1);
 }
-console.log(aiMoved ? 'SMOKE OK (AI moving)'
+console.log(aiMoved ? 'SMOKE OK (AI moving, crash chain proven)'
     : 'SMOKE OK (AI idle — check driver)');

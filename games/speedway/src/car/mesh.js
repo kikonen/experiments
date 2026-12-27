@@ -168,8 +168,9 @@ export function createCarMesh(color = '#d23c2a') {
 
         flickerT += step;
         if (burnLevel > 0) {
+            // steady ember glow; fire/smoke particles carry the burn
             bodyMat.emissiveIntensity =
-                burnLevel * (0.5 + 0.22 * Math.sin(flickerT * 11));
+                burnLevel * (0.55 + 0.07 * Math.sin(flickerT * 5));
         }
         if (dstate && dstate.burned && burnLevel < 1) setBurn(1);
     }
