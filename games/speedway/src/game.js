@@ -69,6 +69,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let aiStun = 0;
     let rubberHold = 0;    // s the car gap has stayed beyond the limit
     let rubberCd = 0;      // s before the gap rule may trip again
+    let aiSeamDone = false; // ?aicrash=1 test seam latch
 
     let raf = 0;
     let running = false;
@@ -137,6 +138,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         crash.t = 0;
         crash.spin = 0;
         crash.seamDone = false;
+        aiSeamDone = false;
         stun = 0;
         aiStun = 0;
         rubberHold = 0;
@@ -165,6 +167,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             drivers.push({
                 v: aiV,
                 mesh,
+                damage: createDamage(),
+                crash: { active: false, t: 0, spin: 0 },
                 driver: aiMod.createAIDriver(track, {
                     difficulty: opts.difficulty ?? 1,
                 }),
@@ -243,7 +247,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (Q.has('autotest')) console.log('speedway:event ' + name);
     }
 
-    function collide(v, px, pz, isPlayer) {
+    function collide(v, px, pz, who) {
         if (!solidAt(track, v.x, v.z) && !solidPropAt(track, v.x, v.z)) {
             return;
         }
@@ -279,14 +283,19 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const impact = Math.abs(v.vx * nx + v.vz * nz);
         if (impact <= 0) return;        // graze along the wall, no bounce
         wallHit(v, nx, nz, impact);
-        if (!isPlayer || crash.active) return;
+        // `who` null = player, driver entry = AI; both take damage now.
+        const dmg = who ? who.damage : damage;
+        if ((who ? who.crash : crash).active) return;
         const sev = Math.min(1, impact / CONFIG.physics.wallDamageSpeed);
         if (sev > 0.05) {
-            damage.hit(sev);
+            dmg.hit(sev);
             if (sfx) sfx.impact(sev);
             if (fx) fx.sparks(v.x, v.z, 8);
         }
-        if (sev >= CONFIG.crash.sev) beginCrash();
+        if (sev >= CONFIG.crash.sev) {
+            if (who) beginAiCrash(who);
+            else beginCrash();
+        }
     }
 
     // Big hit or fully accumulated damage: spin-out, burn, then the reset.
@@ -307,11 +316,29 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         logEvent('crash');
     }
 
-    function stepCrash(v, dt) {
-        crash.t += dt;
+    function beginAiCrash(d) {
+        if (d.crash.active || !race || race.state.phase !== 'racing') return;
+        d.crash.active = true;
+        d.crash.t = 0;
+        d.crash.spin = (Math.random() < 0.5 ? -1 : 1) * CONFIG.crash.spin;
+        if (sfx) {
+            sfx.impact(1);
+            sfx.burn();
+        }
+        if (fx) {
+            fx.explode(d.v.x, d.v.z);
+            fx.fire(d.v.x, d.v.z, true);
+        }
+        logEvent('ai-crash');
+    }
+
+    // Shared spin-out integrator; true once the animation is over and the
+    // caller should run the matching reset.
+    function stepSpin(v, st, dt) {
+        st.t += dt;
         stepVehicle(v, ZERO_CTRL, dt, gripAt(track, v.x, v.z));
-        v.heading += crash.spin * dt;
-        crash.spin *= Math.max(0, 1 - 1.6 * dt);
+        v.heading += st.spin * dt;
+        st.spin *= Math.max(0, 1 - 1.6 * dt);
         const damp = Math.max(0, 1 - 2.8 * dt);
         v.vx *= damp;
         v.vz *= damp;
@@ -321,7 +348,11 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             fx.fire(v.x, v.z, true);
             fx.smoke(v.x, v.z, 1);
         }
-        if (crash.t >= CONFIG.crash.duration) doCrashReset();
+        return st.t >= CONFIG.crash.duration;
+    }
+
+    function stepCrash(v, dt) {
+        if (stepSpin(v, crash, dt)) doCrashReset();
     }
 
     function teleport(v, slot) {
@@ -335,16 +366,36 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         v.slip = 0;
     }
 
+    // A reset slot must not land on solid ground or scenery — snap it back
+    // onto the road instead of aiming the car into a wall (playtest bug).
+    function safeSlot(slot) {
+        if (!solidAt(track, slot.x, slot.z) &&
+                !solidPropAt(track, slot.x, slot.z)) return slot;
+        const snapped = path.roadSnap(slot.x, slot.z, 0.85);
+        return { x: snapped.x, z: snapped.z, heading: slot.heading };
+    }
+
     // Both cars back onto the road: `back` metres before (x, z) along the
     // checkpoint loop (0 = at the point itself), side by side, facing on.
     function placePair(x, z, back) {
         const p = back > 0 ? path.behind(x, z, back) : path.project(x, z);
         const snap = path.roadSnap(p.x, p.z, 0.85);
-        const [pl, ai] = path.pair(snap.x, snap.z, p.dirX, p.dirZ,
+        const [pl0, ai0] = path.pair(snap.x, snap.z, p.dirX, p.dirZ,
             CONFIG.start.lateral);
+        const pl = safeSlot(pl0);
+        const ai = safeSlot(ai0);
         teleport(cars[0].v, pl);
         if (autoDriver) autoDriver.syncTo(pl.x, pl.z, pl.heading);
         if (cars[1] && drivers[0]) {
+            const d = drivers[0];
+            if (d.crash.active) {
+                // both-car reset supersedes an AI spin-out in progress
+                d.crash.active = false;
+                if (fx) fx.fire(d.v.x, d.v.z, false);
+                d.mesh.setBurn(0);
+                logEvent('ai-crash-reset');
+            }
+            d.damage.reset();
             teleport(cars[1].v, ai);
             drivers[0].driver.syncTo(ai.x, ai.z, ai.heading);
         }
@@ -364,6 +415,28 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             hooks.setNotice('CRASH!', CONFIG.crash.notice);
         }
         logEvent('crash-reset');
+    }
+
+    // AI-only reset: the AI car alone goes back before its own crash site;
+    // the player crash keeps the both-car reset (user spec).
+    function aiCrashReset(d) {
+        const v = d.v;
+        const cx = v.x;
+        const cz = v.z;
+        d.crash.active = false;
+        const p = path.behind(cx, cz, CONFIG.crash.respawnBack);
+        const snap = path.roadSnap(p.x, p.z, 0.85);
+        const slot = safeSlot({
+            x: snap.x,
+            z: snap.z,
+            heading: Math.atan2(p.dirZ, p.dirX),
+        });
+        teleport(v, slot);
+        d.driver.syncTo(slot.x, slot.z, slot.heading);
+        d.damage.reset();
+        if (fx) fx.fire(cx, cz, false);
+        d.mesh.setBurn(0);
+        logEvent('ai-crash-reset');
     }
 
     // Cars split beyond one screen: the slower car is penalised and both
@@ -417,6 +490,13 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             damage.hit(1);
             logEvent('seam-crash');
         }
+        // Test seam: ?aicrash=1 forces an AI crash shortly after GO.
+        if (Q.has('aicrash') && !aiSeamDone && race.state.time > 1.5 &&
+                drivers[0]) {
+            aiSeamDone = true;
+            drivers[0].damage.hit(1);
+            logEvent('seam-ai-crash');
+        }
 
         if (rubberCd > 0) rubberCd -= dt;
 
@@ -439,16 +519,32 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             ctrl = controls.ctrl;
             stepVehicle(v, ctrl, dt, gripAt(track, v.x, v.z));
         }
-        collide(v, px, pz, true);
+        collide(v, px, pz, null);
 
         for (const d of drivers) {
-            let c = ZERO_CTRL;
-            if (aiStun > 0) aiStun -= dt;
-            else c = d.driver.ctrlFor(d.v, dt, [v]);
             const ax = d.v.x;
             const az = d.v.z;
-            stepVehicle(d.v, c, dt, gripAt(track, d.v.x, d.v.z));
-            collide(d.v, ax, az, false);
+            if (d.crash.active) {
+                if (stepSpin(d.v, d.crash, dt)) aiCrashReset(d);
+            } else {
+                d.damage.step(dt, d.v);
+                if (d.damage.state.burned) {
+                    beginAiCrash(d);
+                } else {
+                    let c = ZERO_CTRL;
+                    if (aiStun > 0) aiStun -= dt;
+                    else c = d.driver.ctrlFor(d.v, dt, [v]);
+                    stepVehicle(d.v, c, dt,
+                        gripAt(track, d.v.x, d.v.z));
+                }
+            }
+            collide(d.v, ax, az, d);
+            if (fx && !d.crash.active) {
+                const smoke = Math.min(1, Math.max(0, (d.v.slip - 0.15) * 2)
+                    + d.damage.state.smoke);
+                fx.smoke(d.v.x, d.v.z, smoke);
+                if (d.damage.state.burned) fx.fire(d.v.x, d.v.z, true);
+            }
         }
 
         damage.step(dt, v);
@@ -456,7 +552,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
         // Off-screen gap rule: cars more than CONFIG.rubber.gap apart for
         // CONFIG.rubber.hold seconds -> penalise the slower one, reset both.
-        if (cars.length > 1 && !crash.active && rubberCd <= 0) {
+        const aiCrashing = drivers.some((d) => d.crash.active);
+        if (cars.length > 1 && !crash.active && !aiCrashing
+                && rubberCd <= 0) {
             const ai = cars[1].v;
             const gap = Math.hypot(ai.x - v.x, ai.z - v.z);
             if (gap > CONFIG.rubber.gap) {
@@ -485,7 +583,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const v = cars[0].v;
             if (carMesh) carMesh.setPose(v, damage.state, dt);
             for (const d of drivers) {
-                d.mesh.setPose(d.v, { burned: false }, dt);
+                d.mesh.setPose(d.v, d.damage.state, dt);
             }
             if (fx) fx.update(dt);
             if (hud) hud.update(v, damage.state);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export const SCENERY = {
     10: 'houseA', 11: 'houseB', 12: 'houseC',
-    13: 'fence', 14: 'bush', 15: 'sign',
+    13: 'fence', 14: 'bush', 15: 'sign', 16: 'flag',
 };
 
 const HOUSE_PALETTES = {
@@ -43,6 +43,8 @@ function makeParts() {
         signPost: new THREE.BoxGeometry(0.16, 2.2, 0.16),
         signBoard: new THREE.BoxGeometry(1.9, 1.1, 0.1),
         stripe: new THREE.BoxGeometry(0.28, 0.6, 0.06),
+        flagPole: new THREE.BoxGeometry(0.14, 2.6, 0.14),
+        flagPennant: new THREE.BoxGeometry(1.3, 0.55, 0.06),
     };
     return {
         wall, roof, geos,
@@ -51,6 +53,8 @@ function makeParts() {
         bushA: new THREE.MeshLambertMaterial({ color: 0x2c5e22 }),
         bushB: new THREE.MeshLambertMaterial({ color: 0x356b2b }),
         board: new THREE.MeshLambertMaterial({ color: 0xe8e8e0 }),
+        pole: new THREE.MeshLambertMaterial({ color: 0xf2f2ea }),
+        pennant: new THREE.MeshLambertMaterial({ color: 0xc23a2c }),
     };
 }
 
@@ -112,6 +116,14 @@ function makeSign(parts) {
     return obj;
 }
 
+function makeFlag(parts) {
+    const g = parts.geos;
+    const obj = new THREE.Group();
+    obj.add(mesh(g.flagPole, parts.pole, 0, 1.3, 0));
+    obj.add(mesh(g.flagPennant, parts.pennant, 0.71, 2.3, 0));
+    return obj;
+}
+
 export function buildScenery(track) {
     const group = new THREE.Group();
     group.name = 'scenery';
@@ -125,6 +137,7 @@ export function buildScenery(track) {
         if (kind.startsWith('house')) obj = makeHouse(parts, kind, p);
         else if (kind === 'fence') obj = makeFence(parts);
         else if (kind === 'bush') obj = makeBush(parts, p);
+        else if (kind === 'flag') obj = makeFlag(parts);
         else obj = makeSign(parts);
         obj.position.set(p.x * ts, 0, p.y * ts);
         obj.rotation.y = p.rot + (obj.userData.spin || 0);
