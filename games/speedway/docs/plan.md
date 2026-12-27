@@ -14,13 +14,24 @@ headless smoke test for the assembled page. Commit savepoints as we go.
   done 2026-12-27
 - **M1 parallel build (wave 1)** — DONE 2026-12-27: app shell + screens
   (W1 #6) · track system (W2 #7) · car physics + mesh (W3 #8) · audio (W4
-  #9). Proven by 21 unit tests (`node --test games/speedway/test/`).
-- **M2 integration (wave 2)** — `game.js` wiring + race logic + HUD
-  (main session), AI driver (#11), particles (#12); headless Chrome smoke
-  test. IN PROGRESS
-- **M3 content + polish** — track tuning, car mesh polish, index card,
-  independent style-judge pass (SHIP/FIX before commit)
+  #9).
+- **M2 integration (wave 2)** — DONE 2026-12-27: `game.js` wiring + race
+  logic + HUD (#10) · AI driver (#11) · particles (#12) · headless smoke
+  harness passing (countdown→racing, AI driving, zero console errors).
+- **M3 content + polish** — track tuning, car mesh polish, corner-understeer
+  tuning (W3 note), index card, independent style-judge pass (SHIP/FIX
+  before commit)
 - **M4 PR** — pr-review skill, open PR, user tests, rebase merge
+
+## Proofs (current)
+
+- `node --test games/speedway/test/` — 30 passing (vehicle physics, damage,
+  tilemap + track1 validation, race state machine, AI track-driving).
+- `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
+  boots headless Chrome via CDP, auto-starts the race, asserts racing phase
+  + no page errors + AI movement; saves tmp/sp-smoke.jpg.
+- Virtual-time caveat: Chrome's `--virtual-time-budget` starves RAF — the
+  CDP harness runs in real time instead.
 
 ## Division
 
@@ -42,7 +53,7 @@ One owner per file.
   (precedent: `simulations/dance3d/music3d.js`).
 - Tests: node's built-in runner (`node --test`), zero dependencies; pure
   modules stay node-testable (three-importing ones use a test resolve-hook
-  stub), the assembled page gets a headless smoke test.
+  stub), the assembled page gets the CDP smoke harness.
 
 ## Status log
 
@@ -50,12 +61,12 @@ One owner per file.
   spec + plan + architecture + `config.js` + placeholder `game.js` committed;
   wave 1 writers launched; issues created.
 - 2026-12-27 — W3 car done (#8) and W4 audio done (#9). Car step proven by
-  `test/vehicle.test.js` + `test/damage.test.js` (12 tests, node --test).
-  Audio is syntax-verified only — sound needs human ears at playtest.
-  Follow-up parked: corner understeer tuning (W3 note: latGrip ~14 or
-  maxSteer ~0.45) into #14. W1 shell + W2 track still running.
-- 2026-12-27 — M1 COMPLETE: W1 shell (#6) and W2 track (#7) done; track
-  proven by `test/tilemap.test.js` (21 tests total passing, incl. real
-  track1.json validation + checkpoint/surface checks). Wave 2 launched:
-  AI driver (#11) + FX (#12) writers; `game.js` integration + race logic by
-  main session (#10).
+  `test/vehicle.test.js` + `test/damage.test.js`. Audio is syntax-verified
+  only — sound needs human ears at playtest. Follow-up parked: corner
+  understeer tuning (latGrip ~14 or maxSteer ~0.45) into #14.
+- 2026-12-27 — M1 COMPLETE: W1 shell (#6) + W2 track (#7) done; tilemap
+  tests added. Wave 2 launched (AI #16, FX #17 peers).
+- 2026-12-27 — M2 COMPLETE: integration (game.js + race + HUD), AI driver
+  (sim-proven: 100% ground, laps at all difficulties), FX particles
+  (stale-source leak fixed), smoke harness passing with screenshot proof.
+  30 unit tests green. Next: M3 polish + user playtest, then M4 PR.
