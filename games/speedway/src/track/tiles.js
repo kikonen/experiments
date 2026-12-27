@@ -115,18 +115,23 @@ export function createTileTextures() {
     return out;
 }
 
-// Bit i set when the neighbour in direction i is ROAD:
+// Bit i set when the neighbour in direction i holds the same id:
 // 0 = north (row-1), 1 = east (col+1), 2 = south (row+1), 3 = west (col-1).
-// Out-of-bounds neighbours count as NOT road.
-export function roadMaskAt(tiles, cols, rows, col, row) {
-    const isRoad = (c, r) => c >= 0 && c < cols && r >= 0 && r < rows
-        && tiles[r * cols + c] === TILE.ROAD;
+// Out-of-bounds neighbours count as NOT the same id.
+export function surfaceMaskAt(tiles, cols, rows, col, row, id) {
+    const isSame = (c, r) => c >= 0 && c < cols && r >= 0 && r < rows
+        && tiles[r * cols + c] === id;
     let mask = 0;
-    if (isRoad(col, row - 1)) mask |= 1;
-    if (isRoad(col + 1, row)) mask |= 2;
-    if (isRoad(col, row + 1)) mask |= 4;
-    if (isRoad(col - 1, row)) mask |= 8;
+    if (isSame(col, row - 1)) mask |= 1;
+    if (isSame(col + 1, row)) mask |= 2;
+    if (isSame(col, row + 1)) mask |= 4;
+    if (isSame(col - 1, row)) mask |= 8;
     return mask;
+}
+
+// Road specialisation of surfaceMaskAt.
+export function roadMaskAt(tiles, cols, rows, col, row) {
+    return surfaceMaskAt(tiles, cols, rows, col, row, TILE.ROAD);
 }
 
 // Gradient axis per mask bit; the canvas top row maps to north because the
@@ -177,17 +182,17 @@ function drawGrassBite(ctx, cx, cy, rng) {
     ctx.restore();
 }
 
-function makeRoadTexture(mask, seed) {
+function makeSurfaceTexture(id, mask, seed) {
     const canvas = document.createElement('canvas');
     canvas.width = SIZE;
     canvas.height = SIZE;
     const ctx = canvas.getContext('2d');
     const rng = mulberry32(seed);
-    paintTile(ctx, TILE.ROAD, rng);
+    paintTile(ctx, id, rng);
     const corner = GRASS_BITE_CORNER[mask];
     if (corner) drawGrassBite(ctx, corner[0], corner[1], rng);
-    // Grass fade only where the neighbour is NOT road: connected edges
-    // stay full road so the ribbon has no seams.
+    // Grass fade only where the neighbour is NOT the same id: connected
+    // edges stay full surface so the ribbon has no seams.
     for (let bit = 0; bit < 4; bit++) {
         if (mask & (1 << bit)) continue;
         const grad = ctx.createLinearGradient(...EDGE_LINES[bit]);
@@ -200,12 +205,23 @@ function makeRoadTexture(mask, seed) {
     return finishTexture(canvas);
 }
 
-// One asphalt texture per roadMaskAt mask (0..15): grass-fade strips on
-// non-road edges plus rounded corner bites; base matches ROAD (same seed).
-export function createRoadTextures() {
+// One texture per surfaceMaskAt mask (0..15) for a surface id: grass-fade
+// strips on non-same edges plus rounded corner bites; same base seed as the
+// plain tile texture so masked and unmasked tiles match.
+export function createSurfaceTextures(id) {
     const out = [];
     for (let mask = 0; mask < 16; mask++) {
-        out.push(makeRoadTexture(mask, 1337 + TILE.ROAD * 101));
+        out.push(makeSurfaceTexture(id, mask, 1337 + id * 101));
     }
     return out;
+}
+
+export function createRoadTextures() {
+    return createSurfaceTextures(TILE.ROAD);
+}
+export function createDirtTextures() {
+    return createSurfaceTextures(TILE.DIRT);
+}
+export function createWaterTextures() {
+    return createSurfaceTextures(TILE.WATER);
 }

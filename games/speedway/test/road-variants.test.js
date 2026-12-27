@@ -39,7 +39,7 @@ globalThis.document = {
 
 // tiles.js imports bare 'three' - register the stub hook BEFORE the import.
 register('./three-stub-hook.mjs', import.meta.url);
-const { roadMaskAt, createRoadTextures } =
+const { roadMaskAt, createRoadTextures, surfaceMaskAt, createSurfaceTextures, TILE } =
     await import('../src/track/tiles.js');
 
 const SIZE = 128;
@@ -85,6 +85,47 @@ function assertCornerArc(ops, mask) {
     assert.ok(moves.some((o) => o.args[0] === cornerX
         && o.args[1] === cornerY), 'grass path starts at the tile corner');
 }
+
+function surfaceTextureOps(id, mask) {
+    canvasLog.length = 0;
+    createSurfaceTextures(id);
+    return canvasLog[mask].ops;
+}
+
+// Number of set bits per mask 0..15; fade count = 4 - popcount(mask).
+const POPCOUNT = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
+
+const SURFACES = [
+    ['road', TILE.ROAD],
+    ['dirt', TILE.DIRT],
+    ['water', TILE.WATER],
+];
+
+test('surfaceMaskAt: bits set only for same-id neighbours', () => {
+    const tiles = [0, 2, 0, 4, 2, 2, 0, 2, 0]; // 3x3
+    // dirt cell (1,1): dirt N/E/S, water W -> 0b0111
+    assert.equal(surfaceMaskAt(tiles, 3, 3, 1, 1, TILE.DIRT), 7);
+    // water cell (1,0): no water neighbours -> 0
+    assert.equal(surfaceMaskAt(tiles, 3, 3, 1, 0, TILE.WATER), 0);
+    // road mask ignores dirt and water neighbours
+    assert.equal(roadMaskAt(tiles, 3, 3, 1, 1), 0);
+});
+
+test('surfaceMaskAt: out-of-bounds neighbours never set bits', () => {
+    const tiles = [2, 2, 0, 2, 0, 0, 0, 0, 0]; // 3x3 dirt L-shape
+    assert.equal(surfaceMaskAt(tiles, 3, 3, 0, 0, TILE.DIRT), 6); // E + S
+    assert.equal(surfaceMaskAt(tiles, 3, 3, 2, 2, TILE.DIRT), 0);
+});
+
+test('surfaceMaskAt matches roadMaskAt for the road id', () => {
+    const tiles = [0, 1, 0, 1, 1, 1, 0, 1, 0];
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+            assert.equal(surfaceMaskAt(tiles, 3, 3, c, r, TILE.ROAD),
+                roadMaskAt(tiles, 3, 3, c, r));
+        }
+    }
+});
 
 test('roadMaskAt: interior cell with road north+east -> 0b0011', () => {
     const tiles = [0, 1, 0, 0, 1, 1, 0, 0, 0]; // 3x3
@@ -158,6 +199,38 @@ test('road texture mask 9: two fades, SE grass corner rounded off centre', () =>
     assert.equal(grads(ops).length, 2);
     assertCornerArc(ops, 9);
 });
+
+// Dirt and water get the same mask machinery as road: per-mask fades on
+// non-same edges plus the same off-centre corner bite at masks 3/6/9/12.
+for (const [name, id] of SURFACES) {
+    test(`${name}: createSurfaceTextures gives 16 distinct textures`, () => {
+        const texs = createSurfaceTextures(id);
+        assert.equal(texs.length, 16);
+        assert.equal(new Set(texs).size, 16, 'one texture per mask');
+        for (const tex of texs) {
+            assert.equal(typeof tex, 'object');
+            assert.ok(tex.canvas, 'texture wraps a canvas');
+            assert.equal(tex.colorSpace, 'srgb');
+        }
+    });
+    test(`${name} mask 0: four edge gradients, no bite arc`, () => {
+        const ops = surfaceTextureOps(id, 0);
+        assert.equal(grads(ops).length, 4);
+        assert.equal(biteArcs(ops).length, 0);
+    });
+    test(`${name} mask 15: no gradients, no bite arc`, () => {
+        const ops = surfaceTextureOps(id, 15);
+        assert.equal(grads(ops).length, 0);
+        assert.equal(biteArcs(ops).length, 0);
+    });
+    for (const mask of [3, 6, 9, 12]) {
+        test(`${name} mask ${mask}: fades on all non-${name} edges, corner bite`, () => {
+            const ops = surfaceTextureOps(id, mask);
+            assert.equal(grads(ops).length, 4 - POPCOUNT[mask]);
+            assertCornerArc(ops, mask);
+        });
+    }
+}
 
 test('build.js passes node --check', () => {
     const path = fileURLToPath(
