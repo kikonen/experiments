@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Speedway — Rally 2D</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="importmap">
+      { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+    </script>
+</head>
+<body>
+    <div id="stage">
+        <canvas id="game"></canvas>
+        <div id="overlay"></div>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
+    <script>
+        setTimeout(() => {
+            if (!window.__speedwayBooted) {
+                const o = document.getElementById('overlay');
+                if (o) o.textContent = 'could not start speedway — this page needs an internet ' +
+                    'connection (three.js loads from a cdn) and must be served ' +
+                    'over http, not file://';
+            }
+        }, 6000);
+    </script>
+</body>
+</html>

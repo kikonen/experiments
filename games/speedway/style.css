@@ -1,0 +1,343 @@
+/* Speedway — dark C64-ish shell, one accent, monospace throughout. */
+
+:root {
+    --bg: #101418;
+    --panel: #161c22;
+    --ink: #d8e0d8;
+    --dim: #8a968a;
+    --accent: #e8b52d;
+    --line: #2a343c;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Courier New', Courier, 'IBM Plex Mono', monospace;
+    overflow: hidden;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+#stage {
+    position: fixed;
+    inset: 0;
+}
+
+#game {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* --- panels ------------------------------------------------------------- */
+
+.panel {
+    pointer-events: auto;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(460px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    overflow-y: auto;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    padding: 26px 22px;
+    text-align: center;
+}
+
+.panel-title {
+    margin: 0 0 14px;
+    letter-spacing: 0.14em;
+    color: var(--accent);
+}
+
+.panel-title.won {
+    color: var(--accent);
+}
+
+.logo {
+    margin: 0 0 4px;
+    font-size: clamp(2.4rem, 11vw, 4.2rem);
+    letter-spacing: 0.16em;
+    color: var(--accent);
+    text-shadow: 3px 3px 0 #000;
+}
+
+.tagline {
+    margin: 0 0 18px;
+    color: var(--dim);
+    font-size: 0.85rem;
+}
+
+.prompt {
+    margin: 0 0 14px;
+    font-size: 0.95rem;
+    letter-spacing: 0.06em;
+}
+
+.controls {
+    list-style: none;
+    margin: 0 0 20px;
+    padding: 0;
+    color: var(--dim);
+    font-size: 0.8rem;
+}
+
+.controls .key {
+    color: var(--ink);
+}
+
+.btn-row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 18px;
+}
+
+button {
+    font: inherit;
+    background: var(--bg);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    padding: 8px 20px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+button:hover,
+button:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent);
+    outline: none;
+}
+
+button.primary {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+button.primary:hover,
+button.primary:focus-visible {
+    background: var(--accent);
+    color: var(--bg);
+}
+
+/* --- options ------------------------------------------------------------ */
+
+.opt-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+    text-align: left;
+}
+
+.opt-name {
+    flex: 0 0 88px;
+    color: var(--dim);
+    text-transform: uppercase;
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+}
+
+.opt-val {
+    flex: 0 0 48px;
+    text-align: right;
+}
+
+input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+.seg button {
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 0.75rem;
+}
+
+.seg button.active {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+}
+
+.swatches {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.swatch {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 2px solid var(--line);
+}
+
+.swatch.active {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+}
+
+/* --- race hud ----------------------------------------------------------- */
+
+.hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    font-weight: bold;
+}
+
+.hud-item {
+    position: absolute;
+    padding: 6px 10px;
+    background: rgba(16, 20, 24, 0.72);
+    border: 1px solid var(--line);
+    letter-spacing: 0.06em;
+}
+
+.hud-lap {
+    top: 10px;
+    left: 10px;
+}
+
+.hud-pos {
+    top: 10px;
+    right: 10px;
+}
+
+.hud-speed {
+    bottom: 10px;
+    right: 10px;
+    font-size: 1.15rem;
+    color: var(--accent);
+}
+
+.hud-damage {
+    bottom: 10px;
+    left: 10px;
+    width: 140px;
+}
+
+.hud-label {
+    display: block;
+    font-size: 0.65rem;
+    color: var(--dim);
+    text-transform: uppercase;
+    margin-bottom: 3px;
+}
+
+.dmg-track {
+    height: 10px;
+    background: #000;
+    border: 1px solid var(--line);
+}
+
+.dmg-fill {
+    height: 100%;
+    width: 0%;
+    background: hsl(120, 80%, 45%);
+}
+
+.countdown {
+    position: absolute;
+    left: 50%;
+    top: 38%;
+    transform: translate(-50%, -50%);
+    font-size: clamp(3rem, 15vw, 6rem);
+    font-weight: bold;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    text-shadow: 4px 4px 0 #000;
+    pointer-events: none;
+}
+
+.finish-time {
+    color: var(--dim);
+    font-size: 1.1rem;
+}
+
+.panel-error p {
+    color: var(--ink);
+    font-size: 0.9rem;
+    word-break: break-word;
+}
+
+/* --- small screens ------------------------------------------------------ */
+
+@media (max-width: 480px) {
+    .panel {
+        padding: 18px 12px;
+    }
+
+    .hud-item {
+        font-size: 0.75rem;
+        padding: 4px 8px;
+    }
+
+    .hud-damage {
+        width: 100px;
+    }
+
+    .opt-name {
+        flex-basis: 72px;
+    }
+}
+
+/* --- motion (opt-in only) ------------------------------------------------ */
+
+@media (prefers-reduced-motion: no-preference) {
+    .prompt {
+        animation: prompt-blink 1.3s steps(1) infinite;
+    }
+
+    @keyframes prompt-blink {
+        0%,
+        55% {
+            opacity: 1;
+        }
+
+        56%,
+        100% {
+            opacity: 0.15;
+        }
+    }
+
+    .countdown {
+        animation: countdown-pop 0.25s ease-out;
+    }
+
+    @keyframes countdown-pop {
+        from {
+            transform: translate(-50%, -50%) scale(1.6);
+            opacity: 0.2;
+        }
+
+        to {
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
+    }
+}
