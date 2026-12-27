@@ -33,7 +33,9 @@ function main() {
     const screens = mountScreens({
         onStart(next) {
             Object.assign(opts, next || {});
-            if (!game) game = createGame({ canvas, options: opts });
+            if (!game) {
+                game = createGame({ canvas, options: opts, hooks: screens });
+            }
             game.startRace(opts);
             screens.show('race');
         },
