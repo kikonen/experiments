@@ -51,4 +51,11 @@ function main() {
     });
 
     screens.show('title');
+
+    // Test seam: ?auto=1 starts the race via the real Enter binding.
+    if (new URLSearchParams(location.search).has('auto')) {
+        setTimeout(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        }, 400);
+    }
 }

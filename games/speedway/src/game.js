@@ -61,6 +61,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let last = 0;
     let acc = 0;
     let goTimer = 0;
+    let autoLogId = 0;
     const look = new THREE.Vector3();
     const camPos = new THREE.Vector3();
 
@@ -167,12 +168,39 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             });
         }
 
+        // Test seam: ?autotest=1 logs race state for headless smoke runs.
+        if (new URLSearchParams(location.search).has('autotest')) {
+            startAutoLog();
+        }
+
         if (!running) {
             running = true;
             last = performance.now();
             acc = 0;
             raf = requestAnimationFrame(frame);
         }
+    }
+
+    function startAutoLog() {
+        clearInterval(autoLogId);
+        autoLogId = setInterval(() => {
+            if (!race || !cars.length) return;
+            const v = cars[0].v;
+            const ai = cars[1] ? cars[1].v : null;
+            console.log('speedway:state ' + JSON.stringify({
+                phase: race.state.phase,
+                t: Math.round(race.state.time * 10) / 10,
+                lap: (race.state.lapsDone || [0])[0],
+                speed: Math.round(v.speed * 10) / 10,
+                x: Math.round(v.x),
+                z: Math.round(v.z),
+                ai: ai ? {
+                    speed: Math.round(ai.speed * 10) / 10,
+                    x: Math.round(ai.x),
+                    z: Math.round(ai.z),
+                } : null,
+            }));
+        }, 1500);
     }
 
     function collide(v, px, pz, isPlayer) {
@@ -321,6 +349,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     function stop() {
         running = false;
         cancelAnimationFrame(raf);
+        clearInterval(autoLogId);
         if (music) music.stop();
         if (sfx) {
             sfx.engineOff();
