@@ -4,6 +4,10 @@ Rally 2D: C64-style top-down rally racing, playable in the browser.
 Spec: `docs/spec.md` · contracts: `docs/architecture.md` · tracking: GitHub
 issues, label `speedway`.
 
+Posture: iterative, not one-shot — get a playable v1, then polish in
+follow-up loops. Every step gets a proof: `node --test` for pure modules,
+headless smoke test for the assembled page.
+
 ## Milestones
 
 - **M0 scaffold** — layout, config, contracts, placeholder `game.js`.
@@ -35,9 +39,16 @@ One owner per file.
   upgrade later with a single owner (the Blender instance is shared).
 - Audio: procedural Web Audio with a lookahead scheduler
   (precedent: `simulations/dance3d/music3d.js`).
+- Tests: node's built-in runner (`node --test`), zero dependencies; pure
+  modules stay node-testable, the assembled page gets a headless smoke test.
 
 ## Status log
 
 - 2026-12-27 — M0 done: worktree `.worktrees/speedway` (branch `speedway`),
   spec + plan + architecture + `config.js` + placeholder `game.js` committed;
   wave 1 writers launched; issues created.
+- 2026-12-27 — W3 car done (#8) and W4 audio done (#9). Car step proven by
+  `test/vehicle.test.js` + `test/damage.test.js` (12 tests, node --test).
+  Audio is syntax-verified only — sound needs human ears at playtest.
+  Follow-up parked: corner understeer tuning (W3 note: latGrip ~14 or
+  maxSteer ~0.45) into #14. W1 shell + W2 track still running.
