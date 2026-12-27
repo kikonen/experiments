@@ -173,7 +173,11 @@ export function mountScreens(hooks = {}) {
     const countdown = el('div', 'countdown');
     countdown.hidden = true;
 
-    root.append(title, optionsPanel, finish, hud, countdown);
+    const notice = el('div', 'notice');
+    notice.hidden = true;
+    let noticeTimer = null;
+
+    root.append(title, optionsPanel, finish, hud, countdown, notice);
 
     // --- api -----------------------------------------------------------
     function show(name) {
@@ -182,7 +186,10 @@ export function mountScreens(hooks = {}) {
         optionsPanel.hidden = name !== 'options';
         finish.hidden = name !== 'finish';
         hud.hidden = name !== 'race';
-        if (name !== 'race') setCountdown(null);
+        if (name !== 'race') {
+            setCountdown(null);
+            notice.hidden = true;
+        }
     }
 
     function openOptions(from) {
@@ -211,6 +218,15 @@ export function mountScreens(hooks = {}) {
     function setCountdown(text) {
         countdown.textContent = text || '';
         countdown.hidden = !text;
+    }
+
+    function setNotice(text, seconds = 2.5) {
+        clearTimeout(noticeTimer);
+        notice.textContent = text;
+        notice.hidden = false;
+        noticeTimer = setTimeout(() => {
+            notice.hidden = true;
+        }, seconds * 1000);
     }
 
     function showFinish(r = {}) {
@@ -245,11 +261,13 @@ export function mountScreens(hooks = {}) {
         show,
         setHud,
         setCountdown,
+        setNotice,
         showFinish,
         options: opts,
         dispose() {
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('pointerdown', onPointerDown);
+            clearTimeout(noticeTimer);
         },
     };
 }

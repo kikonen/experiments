@@ -81,7 +81,7 @@ export function createAIDriver(track, opts = {}) {
     function rubber(rivals, v) {
         if (diff.rubber <= 0 || !rivals || rivals.length === 0) return 1;
         let sum = 0;
-        for (const r of rivals) {
+        for (const r of rivals || []) {
             sum += routeScore(r.x, r.z, nearestIndex(r.x, r.z));
         }
         const gap = (sum / rivals.length) - routeScore(v.x, v.z, wp);
@@ -211,5 +211,27 @@ export function createAIDriver(track, opts = {}) {
         avz = 0;
     }
 
-    return { ctrlFor, reset };
+    // After a teleport (respawn reset): retarget the pursued waypoint to the
+    // nearest checkpoint that is not well behind the current heading.
+    function syncTo(x, z, heading) {
+        const hx = Math.cos(heading);
+        const hz = Math.sin(heading);
+        let best = 0;
+        let bs = Infinity;
+        for (let i = 0; i < n; i++) {
+            const dx = cps[i].x - x;
+            const dz = cps[i].z - z;
+            const d = Math.hypot(dx, dz) || 1;
+            const ahead = (dx * hx + dz * hz) / d;
+            const score = ahead < -0.2 ? d + 10000 : d;
+            if (score < bs) {
+                bs = score;
+                best = i;
+            }
+        }
+        wp = best;
+        detour = 0;
+    }
+
+    return { ctrlFor, reset, syncTo };
 }

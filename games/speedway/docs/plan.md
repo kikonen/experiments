@@ -75,3 +75,11 @@ One owner per file.
   (`test/fx.test.js` with functional three-stub) + `?autopilot=1` seam so
   the smoke exercises emit paths. Proof: 33/33 unit, CDP smoke zero errors.
   Next: user playtest, then M3 polish (#13 mesh, #14 tuning) + M4 PR.
+- 2026-12-27 — Gameplay batch (user C64 concepts, issues #17-#19): side-by-side
+  start grid; crash = spin-out + burn (burst, fire, charred steady embers) then
+  penalty stun + BOTH cars reset onto the road before the crash site; off-screen
+  gap rule penalises the slower car with a big on-screen disclaimer and resets
+  both next to each other. New: track/path.js (+12 tests), screens setNotice,
+  particles burst(), AI driver syncTo(), config start/crash/rubber, ?crash=1
+  smoke seam. Proof: 45/45 unit tests; smoke proves seam-crash -> crash ->
+  crash-reset chain in-browser with zero errors.

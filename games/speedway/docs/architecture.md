@@ -21,6 +21,7 @@ single quotes, small functions. Every JS file must pass `node --check`.
 | `src/config.js` | main session (read-only for writers) |
 | `src/game.js` | main session (placeholder now, wired at integration) |
 | `src/track/tilemap.js`, `tiles.js`, `build.js`, `track1.json` | W2 track |
+| `src/track/path.js` | main session (gameplay resets) |
 | `src/car/vehicle.js`, `controls.js`, `damage.js`, `mesh.js` | W3 car |
 | `src/race/race.js`, `hud.js` | M2 (integration) |
 | `src/ai/driver.js` | M2 (integration) |
@@ -73,6 +74,23 @@ createTileTextures() -> { [id]: THREE.Texture }
 
 Textures: 128 px seamless (tileable) canvas-generated; draw with wrap-around
 so edges match.
+
+### `track/path.js` (main session) — pure, no three/DOM
+
+```js
+createPath(track) -> P
+// P.project(x, z)  -> { x, z, dirX, dirZ, s }
+//   nearest point on the closed checkpoint polyline; s = arc
+//   distance from cp0 in [0, loopLen).
+// P.behind(x, z, meters) -> { x, z, dirX, dirZ }  walk back along loop
+// P.roadSnap(x, z, minGrip = 0) -> { x, z }
+//   nearest non-solid, prop-free point; minGrip > 0 prefers
+//   high-grip ground (respawns land on road), falls back to free.
+// P.pair(x, z, dirX, dirZ, lat) -> [slot, slot]
+//   two side-by-side placements, slot 0 left of travel.
+```
+
+Used by `game.js` for the start grid and the crash/rubber resets.
 
 ### `track/build.js` (W2)
 
@@ -166,7 +184,8 @@ mountScreens(hooks) -> api
 // hooks: { onStart(opts), onRestart(), onQuit() }
 // api: { show('title'|'options'|'race'|'finish'),
 //        setHud({ lap, laps, speed, damage, pos, of }),
-//        setCountdown(text|null), showFinish({ won, time }), options }
+//        setCountdown(text|null), setNotice(text, seconds),
+//        showFinish({ won, time }), options }
 
 // main.js — boot + state machine title -> race -> finish. The RAF and
 // fixed-step loop live in game.js; main.js only calls:
@@ -185,12 +204,19 @@ createGame({ canvas, options }) -> { startRace(opts), stop(), dispose() }
 
 Owns renderer/scene/lights/camera, the RAF + fixed-step update (1/120 s
 substeps, frame dt clamped to 50 ms) and the wiring input -> vehicle/ai ->
-race -> mesh -> fx -> hud -> audio. Currently a placeholder; rewritten at
-integration once wave 1 modules exist.
+race -> mesh -> fx -> hud -> audio. Also owns the C64-style crash/penalty
+state machine: big hits or burned-out damage spin the player car out, then
+both cars reset onto the road before the crash site (stun penalty); a car
+gap beyond `rubber.gap` penalises the slower car and resets both side by
+side. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
+?crash (forces a crash shortly after GO).
 
 ### `src/config.js` (main session, read-only)
 
-Single source of tunables: physics, damage, AI difficulties, camera, audio.
+Single source of tunables: physics, damage, AI difficulties, camera,
+audio, and the gameplay batch: `start.lateral` (grid offset), `crash.*`
+(trigger severity, spin-out, penalty stun, respawn) and `rubber.*`
+(off-screen gap limit, hold time, penalty, cooldown).
 Writers read it, never edit it; propose changes in the report instead.
 
 ## Tests
