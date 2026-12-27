@@ -179,4 +179,10 @@ One owner per file.
   default boot fetches track2.json, the options row toggles and
   persists track1, restart fetches track1.json, zero console errors;
   shots in tmp/ (gitignored): track2 race, options row, track1 race.
+  Splash: ComfyUI dreamshaper_8 needed four judge rounds — the SD1.5
+  rally prior kept painting race numbers/decals onto every take, and
+  the stylised top-down figure-eight never held its topology; the user
+  approved take A v7 as-is, shipped as `speedway-preview.jpg` + the
+  root index card. B (infinity key art) parked: retry via img2img/
+  ControlNet from a game frame, or an SDXL/Flux checkpoint.
 
