@@ -70,3 +70,8 @@ One owner per file.
   (sim-proven: 100% ground, laps at all difficulties), FX particles
   (stale-source leak fixed), smoke harness passing with screenshot proof.
   30 unit tests green. Next: M3 polish + user playtest, then M4 PR.
+- 2026-12-27 — User crash fix: particles `makeState` lacked position/color
+  (pool-owned), crashed on first smoke emit. Fixed + regression tests
+  (`test/fx.test.js` with functional three-stub) + `?autopilot=1` seam so
+  the smoke exercises emit paths. Proof: 33/33 unit, CDP smoke zero errors.
+  Next: user playtest, then M3 polish (#13 mesh, #14 tuning) + M4 PR.
