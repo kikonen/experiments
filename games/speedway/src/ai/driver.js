@@ -2,6 +2,7 @@
 // speed control, rival rubber-banding and avoidance. Pure module — no
 // three.js, no DOM.
 import { CONFIG } from '../config.js';
+import { solidAt, solidPropAt } from '../track/tilemap.js';
 
 const TOP_SPEED = 34;        // m/s target ceiling (car terminal is ~39)
 const WP_RADIUS = 8;         // m, checkpoint capture radius
@@ -15,6 +16,9 @@ const AVOID_LAT = 6;         // m, rival lateral band that counts as ahead
 const BRAKE_A = 6;           // m/s^2 assumed braking decel for corners
 const CORNER_MIN = 0.3;      // slowest corner factor
 const RUBBER_SPAN = 150;     // m of route gap that saturates rubber-banding
+const PROBE_DISTS = [1.5, 4, 9]; // m, forward solidity probes
+const DETOUR_T = 1.0;        // s, committed dodge time after a block
+const DETOUR_REACH = 10;     // m, aim distance during a dodge
 
 function clamp(x, lo, hi) {
     return Math.min(Math.max(x, lo), hi);
@@ -38,19 +42,37 @@ export function createAIDriver(track, opts = {}) {
     const n = cps.length;
     let wp = 0;      // index of the checkpoint being pursued
     let t = 0;       // internal clock feeding the wobble noise
+    let detour = 0;  // s left of the committed obstacle dodge
+    let avx = 0;     // last dodge direction (unit), kept once set
+    let avz = 0;
+
+    function dist(p, x, z) {
+        return Math.hypot(p.x - x, p.z - z);
+    }
+
+    // Max speed at which the car can still brake down to the corner speed
+    // at waypoint `at` (turn between segments inP->at and at->outP) by then.
+    function cornerReach(at, inP, outP, v) {
+        const turn = Math.abs(wrapAngle(
+            Math.atan2(outP.z - at.z, outP.x - at.x)
+            - Math.atan2(at.z - inP.z, at.x - inP.x)));
+        const cornerSpd = TOP_SPEED * diff.speed
+            * clamp(1.05 - turn * 0.75, CORNER_MIN, 1);
+        const d = Math.max(0, dist(at, v.x, v.z) - WP_RADIUS);
+        return Math.sqrt(cornerSpd * cornerSpd + 2 * BRAKE_A * d);
+    }
 
     // Route progress for rubber-banding: waypoint index dominates,
     // distance-to-checkpoint breaks ties within a segment.
     function routeScore(x, z, idx) {
-        const d = Math.hypot(cps[idx].x - x, cps[idx].z - z);
-        return idx * 10000 - d;
+        return idx * 10000 - dist(cps[idx], x, z);
     }
 
     function nearestIndex(x, z) {
         let best = 0;
         let bd = Infinity;
         for (let i = 0; i < n; i++) {
-            const d = Math.hypot(cps[i].x - x, cps[i].z - z);
+            const d = dist(cps[i], x, z);
             if (d < bd) { bd = d; best = i; }
         }
         return best;
@@ -67,17 +89,24 @@ export function createAIDriver(track, opts = {}) {
         return 1 + diff.rubber * (d > 0 ? d : d * 0.5);
     }
 
+    function solidNear(x, z) {
+        return solidAt(track, x, z) || solidPropAt(track, x, z);
+    }
+
     function ctrlFor(v, dt, rivals) {
         t += dt;
+        const prev = cps[(wp - 1 + n) % n];
         let a = cps[wp];
         const b = cps[(wp + 1) % n];
-        const ex = b.x - a.x;
-        const ez = b.z - a.z;
-        const el = Math.hypot(ex, ez) || 1;
-        // Aim at the current waypoint, extended toward the next.
-        const look = clamp(v.speed * 0.55, LOOK_MIN, Math.min(LOOK_MAX, el));
-        let ax = a.x + (ex / el) * look;
-        let az = a.z + (ez / el) * look;
+        const c = cps[(wp + 2) % n];
+        const el = dist(a, b.x, b.z) || 1;
+        // Aim at the current waypoint, extended toward the next; the
+        // extension shrinks near the waypoint so the aim converges onto
+        // it instead of orbiting past it.
+        const look = clamp(v.speed * 0.55, LOOK_MIN,
+            Math.min(LOOK_MAX, el, 0.7 * dist(a, v.x, v.z)));
+        let ax = a.x + ((b.x - a.x) / el) * look;
+        let az = a.z + ((b.z - a.z) / el) * look;
 
         // Lateral wobble: easy drifts wide, hard stays near the line.
         const wob = noise(t, level + 1) * diff.error * WOBBLE_M;
@@ -104,38 +133,82 @@ export function createAIDriver(track, opts = {}) {
             }
         }
 
+        // Obstacle dodge: probe straight ahead; when solid ground or a
+        // prop blocks the way, commit to a short arc away from the solid
+        // mass (weighted centroid of nearby solid samples).
+        let blocked = false;
+        for (const pd of PROBE_DISTS) {
+            if (solidNear(v.x + cosH * pd, v.z + sinH * pd)) {
+                blocked = true;
+                break;
+            }
+        }
+        if (blocked) {
+            detour = DETOUR_T;
+            let sx = 0;
+            let sz = 0;
+            for (let k = 0; k < 7; k++) {
+                const ang = v.heading - Math.PI / 2 + (k / 6) * Math.PI;
+                for (const pd of [2, 4]) {
+                    if (solidNear(v.x + Math.cos(ang) * pd,
+                            v.z + Math.sin(ang) * pd)) {
+                        const w = 6 - pd;
+                        sx += Math.cos(ang) * w;
+                        sz += Math.sin(ang) * w;
+                    }
+                }
+            }
+            const sl = Math.hypot(sx, sz);
+            if (sl > 1e-6) {
+                avx = -sx / sl;
+                avz = -sz / sl;
+            }
+        } else if (detour > 0) {
+            detour -= dt;
+        }
+        if (detour > 0) {
+            // Aim ahead along a blend of heading and the dodge direction
+            // so the car keeps moving forward while arcing around.
+            let mx = cosH * 0.6 + avx;
+            let mz = sinH * 0.6 + avz;
+            const ml = Math.hypot(mx, mz) || 1;
+            ax = v.x + (mx / ml) * DETOUR_REACH;
+            az = v.z + (mz / ml) * DETOUR_REACH;
+        }
+
         // Pure pursuit: steer from the angle error to the aim point.
         const aimAng = Math.atan2(az - v.z, ax - v.x);
         const steer = clamp(wrapAngle(aimAng - v.heading) * STEER_GAIN, -1, 1);
 
-        // Corner factor from the turn angle at the waypoint where the two
-        // lookahead segments meet, relaxed by braking distance to it.
-        const c = cps[(wp + 2) % n];
-        const dir1 = Math.atan2(ez, ex);
-        const dir2 = Math.atan2(c.z - b.z, c.x - b.x);
-        const turn = Math.abs(wrapAngle(dir2 - dir1));
-        const cornerSpd = TOP_SPEED * diff.speed
-            * clamp(1.05 - turn * 0.75, CORNER_MIN, 1);
-        const dCorner = Math.max(0, Math.hypot(b.x - v.x, b.z - v.z) - WP_RADIUS);
-        const reach = Math.sqrt(cornerSpd * cornerSpd + 2 * BRAKE_A * dCorner);
+        // Corner speed at the waypoints ahead, relaxed by the braking
+        // distance remaining to each.
         const full = TOP_SPEED * diff.speed * rubber(rivals, v);
-        const target = Math.min(full, reach);
+        const target = Math.min(full,
+            cornerReach(a, prev, b, v), cornerReach(b, a, c, v));
 
         const err = target - v.speed;
         const throttle = clamp(0.55 + err * 0.18, 0, 1);
         const brake = err < 0 ? clamp(-err * 0.25, 0, 1) : 0;
 
         // Checkpoint capture; a fast car may swallow several at once.
-        while (Math.hypot(a.x - v.x, a.z - v.z) < WP_RADIUS) {
+        while (dist(a, v.x, v.z) < WP_RADIUS) {
             wp = (wp + 1) % n;
             a = cps[wp];
         }
-        return { steer, throttle, brake, handbrake: false };
+        return {
+            steer,
+            throttle: blocked ? Math.min(throttle, 0.4) : throttle,
+            brake,
+            handbrake: false,
+        };
     }
 
     function reset() {
         wp = 0;
         t = 0;
+        detour = 0;
+        avx = 0;
+        avz = 0;
     }
 
     return { ctrlFor, reset };
