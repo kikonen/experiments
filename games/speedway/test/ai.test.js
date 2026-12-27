@@ -22,12 +22,15 @@ function solid(wx, wz) {
 
 // Drive one car for `seconds`; returns stats. Mirrors game.js collision
 // handling (revert onto free ground) so the metric counts solid attempts.
+// Travel is PATH LENGTH, not displacement — a car that completes a lap
+// ends up back near the start.
 function run(seconds, difficulty = 1) {
     const v = createVehicle(track.start.x * track.tileSize,
         track.start.y * track.tileSize, track.start.heading);
     const driver = createAIDriver(track, { difficulty });
     const n = Math.round(seconds / DT);
     let solidSteps = 0;
+    let travel = 0;
     for (let i = 0; i < n; i++) {
         const px = v.x;
         const pz = v.z;
@@ -38,12 +41,11 @@ function run(seconds, difficulty = 1) {
             v.x = px;
             v.z = pz;
         }
+        travel += Math.hypot(v.x - px, v.z - pz);
     }
-    const dx = v.x - track.start.x * track.tileSize;
-    const dz = v.z - track.start.y * track.tileSize;
     return {
         solidPct: solidSteps / n,
-        travel: Math.hypot(dx, dz),
+        travel,
         x: v.x,
         z: v.z,
         finite: Number.isFinite(v.x) && Number.isFinite(v.z),
@@ -55,7 +57,7 @@ test('AI drives the track without leaving it', () => {
     assert.ok(r.finite, 'state stayed finite');
     assert.ok(r.solidPct <= 0.10,
         `spent ${(r.solidPct * 100).toFixed(1)}% in solid ground`);
-    assert.ok(r.travel > 200, `only moved ${r.travel.toFixed(0)} m in 30 s`);
+    assert.ok(r.travel > 300, `only drove ${r.travel.toFixed(0)} m in 30 s`);
 });
 
 test('AI runs are deterministic', () => {
@@ -66,11 +68,11 @@ test('AI runs are deterministic', () => {
     assert.equal(a.solidPct, b.solidPct);
 });
 
-test('every difficulty completes a lap-ish distance', () => {
+test('every difficulty keeps driving (45 s path length)', () => {
     for (const difficulty of [0, 1, 2]) {
         const r = run(45, difficulty);
-        assert.ok(r.travel > 300,
-            `difficulty ${difficulty} only moved ${r.travel.toFixed(0)} m`);
+        assert.ok(r.travel > 400,
+            `difficulty ${difficulty} only drove ${r.travel.toFixed(0)} m`);
         assert.ok(r.solidPct <= 0.15,
             `difficulty ${difficulty} in solid ${(r.solidPct * 100).toFixed(1)}%`);
     }
