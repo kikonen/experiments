@@ -28,6 +28,7 @@ export const TILE_DEFS = {
     13: { name: 'fence', grip: 0.5, solid: true, prop: true },
     14: { name: 'bush', grip: 0.6, solid: true, prop: true },
     15: { name: 'sign', grip: 0.5, solid: true, prop: true },
+    16: { name: 'flag', grip: 1.0, prop: true },
 };
 
 const SIZE = 128;

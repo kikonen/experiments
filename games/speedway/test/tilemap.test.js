@@ -99,5 +99,10 @@ test('every checkpoint is on a drivable (non-solid) tile', () => {
         const wz = c.y * ts;
         assert.ok(!solidAt(track, wx, wz),
             `checkpoint (${c.x}, ${c.y}) sits on solid ground`);
+        // the cp ring must hug the road, never cut across the grass
+        // infield (playtest bug: AI short-cut laps).
+        const name = TILE_DEFS[tileAt(track, wx, wz)].name;
+        assert.notEqual(name, 'grass',
+            `checkpoint (${c.x}, ${c.y}) is on grass, not road/dirt/sand`);
     }
 });

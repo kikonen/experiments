@@ -1,7 +1,8 @@
 // Headless smoke test (real time, CDP — no virtual-time RAF starvation).
-// Boots the game with ?auto=1&autotest=1&autopilot=1&crash=1 in headless
-// Chrome, waits, then asserts: race reached the racing phase, the forced
-// crash produced its crash + crash-reset events, and no page errors.
+// Boots the game with ?auto=1&autotest=1&autopilot=1&crash=1&aicrash=1 in
+// headless Chrome, waits, then asserts: race reached the racing phase, the
+// forced player AND AI crashes produced their crash/reset events, and no
+// page errors.
 // Saves a screenshot to tmp/sp-smoke.jpg and prints the last state log.
 //
 // Usage:  bin/serve 8123 &   (from the worktree root)
@@ -17,7 +18,8 @@ const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:8123';
 const CHROME = process.env.CHROME ||
     'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PAGE_URL =
-    BASE + '/games/speedway/?auto=1&autotest=1&autopilot=1&crash=1';
+    BASE + '/games/speedway/?auto=1&autotest=1&autopilot=1&crash=1&' +
+    'aicrash=1';
 
 const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
@@ -128,8 +130,10 @@ if (!last || last.phase !== 'racing') {
     console.error('SMOKE FAIL: race never reached the racing phase');
     process.exit(1);
 }
-if (!events.includes('crash') || !events.includes('crash-reset')) {
-    console.error('SMOKE FAIL: crash/crash-reset events missing');
+const need = ['crash', 'crash-reset', 'ai-crash', 'ai-crash-reset'];
+if (!need.every((e) => events.includes(e))) {
+    console.error('SMOKE FAIL: crash chain missing:', need.filter(
+        (e) => !events.includes(e)).join(','));
     process.exit(1);
 }
 if (errors.length) {

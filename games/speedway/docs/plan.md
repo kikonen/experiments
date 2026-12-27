@@ -25,7 +25,7 @@ headless smoke test for the assembled page. Commit savepoints as we go.
 
 ## Proofs (current)
 
-- `node --test games/speedway/test/` — 30 passing (vehicle physics, damage,
+- `node --test games/speedway/test/` — 51 passing (vehicle physics, damage,
   tilemap + track1 validation, race state machine, AI track-driving).
 - `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
   boots headless Chrome via CDP, auto-starts the race, asserts racing phase
@@ -100,3 +100,19 @@ One owner per file.
   zoom. Graphics batch started (#20 road edge blends — writer; #21 houses/
   fence/bush/sign scenery — writer; main wires TILE_DEFS/radii/track1.json).
   2-player multiplayer parked per user — iterate with the AI first.
+- 2026-12-27 — Graphics batch done (#20/#21, commit 80088cb): per-mask road
+  edge blends, props.js scenery (houses/fence/bush/sign), 36 placements.
+  Proof: 51/51 unit, smoke green, user playtested.
+- 2026-12-27 — Playtest bug batch (user: AI short-cut laps; resets aimed
+  off-track into scenery; AI never crashed/exploded). Root cause: the
+  8-checkpoint polyline cut across the grass infield, so the AI legally
+  short-cut between checkpoints and resets followed the off-road line.
+  Fixes: 26 dense on-road checkpoints (test-enforced: no cp on grass) +
+  52 flag posts flanking them; off-road surface penalty (engine x grip
+  factor + extra drag — grass ~0.82x, sand ~0.68x terminal, road unchanged)
+  so cutting is never the fast line; reset slots solid-checked (safeSlot
+  road-snaps any slot landing on scenery); AI now takes wall damage and
+  crashes/explodes with an AI-only reset (player crash keeps the both-car
+  reset per user spec). Proof: 51/51 unit, smoke proves crash + ai-crash
+  chains (both reset events) in-browser, zero errors; screenshot shows
+  flags flanking the road.

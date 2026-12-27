@@ -13,6 +13,9 @@ export const CONFIG = {
         handbrakeGrip: 0.35,
         wallBounce: 0.35,
         wallDamageSpeed: 14.0,
+        // Low-grip ground cuts engine power and adds drag, so cutting
+        // off-road is never the fast line; grip 1 leaves physics as-is.
+        offRoad: { min: 0.45, drag: 1.2 },
     },
     damage: {
         smokeAt: 0.55,

@@ -38,6 +38,9 @@ export function stepVehicle(v, ctrl, dt, grip = 1) {
     dt = Math.min(dt, MAX_DT);
     const throttle = clamp(ctrl.throttle || 0, 0, 1);
     const brake = clamp(ctrl.brake || 0, 0, 1);
+    const gripC = clamp(grip, 0, 1);
+    // Surface factor: off-road cuts engine power (surf) and adds drag.
+    const surf = P.offRoad.min + (1 - P.offRoad.min) * gripC;
     const steerTarget = clamp(ctrl.steer || 0, 0 - 1, 1) * P.maxSteer;
     const rate = Math.abs(steerTarget) > Math.abs(v.steer)
         ? P.steerSpeed : P.steerReturn;
@@ -46,11 +49,12 @@ export function stepVehicle(v, ctrl, dt, grip = 1) {
     // Forces along heading + opposing velocity (drag, rolling, brake).
     const fx = Math.cos(v.heading);
     const fz = Math.sin(v.heading);
-    let Fx = fx * P.engineForce * throttle;
-    let Fz = fz * P.engineForce * throttle;
+    let Fx = fx * P.engineForce * throttle * surf;
+    let Fz = fz * P.engineForce * throttle * surf;
     const sp = Math.hypot(v.vx, v.vz);
     if (sp > 1e-4) {
-        const drag = P.dragK * sp * sp + ROLL_RES * sp;
+        const drag = P.dragK * (1 + P.offRoad.drag * (1 - gripC)) * sp * sp
+            + ROLL_RES * sp;
         Fx -= (v.vx / sp) * drag;
         Fz -= (v.vz / sp) * drag;
         // Brake cannot reverse the car within one step.
@@ -76,7 +80,7 @@ export function stepVehicle(v, ctrl, dt, grip = 1) {
     const nz = Math.sin(v.heading);
     const fwd = v.vx * nx + v.vz * nz;
     let lat = -v.vx * nz + v.vz * nx;
-    const latRate = P.latGrip * clamp(grip, 0, 1)
+    const latRate = P.latGrip * gripC
         * ((ctrl.handbrake || v.handbrake) ? P.handbrakeGrip : 1);
     lat *= Math.max(0, 1 - latRate * dt);
     v.vx = nx * fwd - nz * lat;
