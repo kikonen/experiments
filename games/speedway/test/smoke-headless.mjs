@@ -1,0 +1,113 @@
+// Headless smoke test (real time, CDP — no virtual-time RAF starvation).
+// Boots the game with ?auto=1&autotest=1 in headless Chrome, waits, then
+// asserts: race reached the racing phase, no page errors. Saves a
+// screenshot to tmp/sp-smoke.jpg and prints the last state log.
+//
+// Usage:  bin/serve 8123 &   (from the worktree root)
+//         node games/speedway/test/smoke-headless.mjs [waitSeconds]
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const WAIT_S = Number(process.argv[2] || 12);
+const PORT = Number(process.env.SMOKE_PORT || 9333);
+const BASE = process.env.SMOKE_BASE || 'http://127.0.0.1:8123';
+const CHROME = process.env.CHROME ||
+    'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PAGE_URL = BASE + '/games/speedway/?auto=1&autotest=1';
+
+const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
+    '--remote-debugging-port=' + PORT,
+    '--window-size=1280,720',
+    '--user-data-dir=' + join(tmpdir(), 'sp-smoke-profile'),
+    PAGE_URL,
+], { stdio: 'ignore' });
+
+async function waitTarget() {
+    for (let i = 0; i < 60; i++) {
+        try {
+            const r = await fetch(`http://127.0.0.1:${PORT}/json/list`);
+            const page = (await r.json()).find((t) => t.type === 'page');
+            if (page) return page;
+        } catch { /* not up yet */ }
+        await new Promise((res) => setTimeout(res, 250));
+    }
+    throw new Error('chrome devtools endpoint never came up');
+}
+
+const target = await waitTarget();
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+let nextId = 0;
+const pending = new Map();
+const errors = [];
+const states = [];
+
+function noteText(type, text) {
+    if (type === 'error') errors.push(text);
+    if (text.startsWith('speedway:state ')) {
+        try { states.push(JSON.parse(text.slice(15))); } catch { }
+    }
+}
+
+ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && pending.has(msg.id)) {
+        pending.get(msg.id)(msg);
+        pending.delete(msg.id);
+    }
+    if (msg.method === 'Runtime.exceptionThrown') {
+        errors.push(msg.params.exceptionDetails.text || 'exception');
+    }
+    if (msg.method === 'Runtime.consoleAPICalled') {
+        const arg = msg.params.args && msg.params.args[0];
+        const text = arg && typeof arg.value === 'string' ? arg.value : '';
+        noteText(msg.params.type, text);
+    }
+    if (msg.method === 'Log.entryAdded') {
+        const e = msg.params.entry;
+        noteText(e.level, e.text);
+    }
+};
+
+const send = (method, params = {}) => new Promise((res, rej) => {
+    const id = ++nextId;
+    pending.set(id, (msg) => msg.error ? rej(new Error(msg.error.message))
+        : res(msg));
+    ws.send(JSON.stringify({ id, method, params }));
+});
+
+await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = () => rej(new Error('websocket failed'));
+});
+await send('Runtime.enable');
+await send('Log.enable');
+await new Promise((res) => setTimeout(res, WAIT_S * 1000));
+
+const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
+const png = Buffer.from(shot.result.data, 'base64');
+writeFileSync(new URL('../../../tmp/sp-smoke.jpg', import.meta.url), png);
+ws.close();
+chrome.kill();
+
+const last = states[states.length - 1] || null;
+const phases = [...new Set(states.map((s) => s.phase))];
+console.log('states:', states.length, 'phases:', phases.join('->'));
+console.log('last:', JSON.stringify(last));
+console.log('errors:', errors.length ? errors : 'none');
+console.log('screenshot: tmp/sp-smoke.jpg', png.length, 'bytes');
+
+const aiMoved = last && last.ai &&
+    (Math.abs(last.ai.x - 64) > 4 || Math.abs(last.ai.z - 236) > 4);
+if (!last || last.phase !== 'racing') {
+    console.error('SMOKE FAIL: race never reached the racing phase');
+    process.exit(1);
+}
+if (errors.length) {
+    console.error('SMOKE FAIL: page errors present');
+    process.exit(1);
+}
+console.log(aiMoved ? 'SMOKE OK (AI moving)'
+    : 'SMOKE OK (AI idle — check driver)');
