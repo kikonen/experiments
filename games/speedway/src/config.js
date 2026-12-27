@@ -41,8 +41,9 @@ export const CONFIG = {
     ],
     camera: {
         height: 42, back: 24, fov: 55, lerp: 3.5,
-        // dual-car framing: pull back as the cars separate, up to maxSpan
-        zoomH: 0.45, zoomB: 0.30, maxSpan: 140,
+        // dual-car framing: pull back as the cars separate; maxSpan covers
+        // the rubber.gap backstop so both cars stay framed until it trips
+        zoomH: 0.45, zoomB: 0.30, maxSpan: 165,
     },
     audio: { bpm: 132, music: 0.7, sfx: 0.8 },
 };

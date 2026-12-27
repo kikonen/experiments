@@ -489,8 +489,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             }
             if (fx) fx.update(dt);
             if (hud) hud.update(v, damage.state);
-            // Frame both cars: aim at their midpoint, pull back as they
-            // separate (capped) so neither escapes the screen.
+            // Frame both cars. A tilted camera's ground band is NOT
+            // symmetric around the aim point, so offset the aim (bias) to
+            // centre the band on the car pair; pull back with separation.
             const C = CONFIG.camera;
             let tx = v.x;
             let tz = v.z;
@@ -501,11 +502,20 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 tz = (v.z + b.z) / 2;
                 zoom = Math.min(Math.hypot(b.x - v.x, b.z - v.z), C.maxSpan);
             }
+            const height = C.height + zoom * C.zoomH;
+            const back = C.back + zoom * C.zoomB;
+            const half = THREE.MathUtils.degToRad(C.fov / 2);
+            const th = Math.atan2(back, height);
+            const bias = height * (Math.tan(th + half) + Math.tan(th - half)) / 2
+                - back;
             const k = 1 - Math.exp(-C.lerp * dt);
-            camPos.set(tx, C.height + zoom * C.zoomH, tz + C.back + zoom * C.zoomB);
+            camPos.set(tx, height, tz + bias + back);
             camera.position.lerp(camPos, k);
-            look.set(tx, 0, tz);
+            look.set(tx, 0, tz + bias);
             camera.lookAt(look);
+            // fog follows the zoom so pull-back stays clear
+            scene.fog.near = height * 3.4;
+            scene.fog.far = height * 7.6;
         }
         renderer.render(scene, camera);
     }
