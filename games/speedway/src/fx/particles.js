@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 
-// Two fixed particle pools sharing ring-buffer recycling: grey smoke with
-// NormalBlending, sparks + fire with AdditiveBlending. Dead slots stay in
-// the draw but carry zero alpha, so no draw-range bookkeeping is needed.
+// Three fixed particle pools sharing ring-buffer recycling: grey smoke
+// (NormalBlending), sparks (small, AdditiveBlending) and big flames +
+// explosion fireball (large additive sprites — visible from the chase cam).
+// Dead slots stay in the draw but carry zero alpha.
 const POOL = 400;
 const SMOKE_RATE = 26;    // puffs per second at level 1
 const SMOKE_ALPHA = 0.5;
 const SPARK_GRAV = -20;   // m/s^2
 const SPARK_LIFE_MAX = 0.55;
 const SMOKE_STALE = 0.3;  // s without a smoke() call -> drain the source
-const FIRE_RATE = 150;    // particles per second per burning car
-const FIRE_LIFE = 0.55;
+const FIRE_RATE = 160;    // particles per second per burning car
+const FIRE_LIFE = 0.75;
+const FIREBALL_N = 90;    // explosion dome particle count
 
 function radialSprite(size, stops) {
     const canvas = document.createElement('canvas');
@@ -70,18 +72,26 @@ export function createParticles() {
         [0.5, 'rgba(205,205,205,0.45)'],
         [1, 'rgba(160,160,160,0)'],
     ]);
-    const glowTex = radialSprite(32, [
+    const sparkTex = radialSprite(32, [
         [0, 'rgba(255,255,255,1)'],
         [0.35, 'rgba(255,220,120,0.9)'],
         [1, 'rgba(255,120,20,0)'],
     ]);
+    const fireTex = radialSprite(64, [
+        [0, 'rgba(255,255,240,1)'],
+        [0.25, 'rgba(255,210,90,0.95)'],
+        [0.6, 'rgba(255,110,20,0.55)'],
+        [1, 'rgba(255,60,0,0)'],
+    ]);
 
     const smokePool = makePool(smokeTex, THREE.NormalBlending, 1.3);
-    const glowPool = makePool(glowTex, THREE.AdditiveBlending, 0.35);
-    group.add(smokePool.points, glowPool.points);
+    const sparkPool = makePool(sparkTex, THREE.AdditiveBlending, 0.35);
+    const firePool = makePool(fireTex, THREE.AdditiveBlending, 3.2);
+    group.add(smokePool.points, sparkPool.points, firePool.points);
 
     const ss = makeState(smokePool.position, smokePool.color);
-    const gs = makeState(glowPool.position, glowPool.color);
+    const gs = makeState(sparkPool.position, sparkPool.color);
+    const fs = makeState(firePool.position, firePool.color);
 
     const smokeSources = new Map(); // 0.5 m cell key -> {x, z, level, acc}
     const fires = [];               // {x, z} while burning
@@ -113,21 +123,19 @@ export function createParticles() {
         gs.grav[i] = SPARK_GRAV;
         gs.maxLife[i] = rand(0.25, SPARK_LIFE_MAX);
         gs.life[i] = gs.maxLife[i];
-        gs.kind[i] = 0;
     }
 
     function emitFireParticle(f) {
-        const i = take(gs);
-        gs.x[i] = f.x + rand(-0.35, 0.35);
-        gs.y[i] = rand(0.1, 0.4);
-        gs.z[i] = f.z + rand(-0.35, 0.35);
-        gs.vx[i] = rand(-0.4, 0.4);
-        gs.vy[i] = rand(2.5, 5.0);
-        gs.vz[i] = rand(-0.4, 0.4);
-        gs.grav[i] = 0.5; // slight buoyancy, fire rises
-        gs.maxLife[i] = rand(0.35, FIRE_LIFE + 0.2);
-        gs.life[i] = gs.maxLife[i];
-        gs.kind[i] = 1;
+        const i = take(fs);
+        fs.x[i] = f.x + rand(-0.5, 0.5);
+        fs.y[i] = rand(0.1, 0.5);
+        fs.z[i] = f.z + rand(-0.5, 0.5);
+        fs.vx[i] = rand(-1.2, 1.2);
+        fs.vy[i] = rand(2.5, 6.5);
+        fs.vz[i] = rand(-1.2, 1.2);
+        fs.grav[i] = 0.5; // slight buoyancy, fire rises
+        fs.maxLife[i] = rand(0.45, FIRE_LIFE);
+        fs.life[i] = fs.maxLife[i];
     }
 
     function smoke(x, z, level) {
@@ -147,10 +155,30 @@ export function createParticles() {
         for (let k = 0; k < n; k++) emitSpark(x, z);
     }
 
-    // One-shot crash cloud: wide smoke puff plus a spark ring.
+    // One-shot crash cloud: wide smoke ring plus a spark burst.
     function burst(x, z) {
-        for (let k = 0; k < 14; k++) emitSmokePuff(x, z, 1.1);
+        for (let k = 0; k < 26; k++) emitSmokePuff(x, z, 2.4);
         sparks(x, z, 18);
+    }
+
+    // Explosion: fast radial fireball dome + the burst cloud; the sustained
+    // burn column (fire() sources) takes over right after.
+    function explode(x, z) {
+        for (let k = 0; k < FIREBALL_N; k++) {
+            const i = take(fs);
+            const a = Math.random() * Math.PI * 2;
+            const sp = rand(4, 16);
+            fs.x[i] = x + rand(-0.4, 0.4);
+            fs.y[i] = rand(0.2, 0.8);
+            fs.z[i] = z + rand(-0.4, 0.4);
+            fs.vx[i] = Math.cos(a) * sp;
+            fs.vz[i] = Math.sin(a) * sp;
+            fs.vy[i] = rand(2, 9);
+            fs.grav[i] = rand(-1, 1.5);
+            fs.maxLife[i] = rand(0.35, 1.0);
+            fs.life[i] = fs.maxLife[i];
+        }
+        burst(x, z);
     }
 
     function fire(x, z, on) {
@@ -218,7 +246,7 @@ export function createParticles() {
         smokePool.geo.attributes.position.needsUpdate = true;
         smokePool.geo.attributes.color.needsUpdate = true;
 
-        // Integrate + write attributes for the sparks/fire pool.
+        // Integrate + write attributes for the spark pool.
         for (let i = 0; i < POOL; i++) {
             if (gs.life[i] <= 0) continue;
             gs.life[i] -= dt;
@@ -236,25 +264,44 @@ export function createParticles() {
             gs.position[j + 2] = gs.z[i];
             const f = gs.life[i] / gs.maxLife[i];
             const c = i * 4;
-            if (gs.kind[i] === 1) {
-                const flick = 0.75 + 0.25 * Math.sin(clock * 30 + i * 1.7);
-                gs.color[c] = flick;
-                gs.color[c + 1] = 0.1 + 0.5 * f * flick;
-                gs.color[c + 2] = 0.12 * f;
-                gs.color[c + 3] = 0.85 * f;
-            } else {
-                gs.color[c] = 1;
-                gs.color[c + 1] = 0.8 * f;
-                gs.color[c + 2] = 0.3 * f * f;
-                gs.color[c + 3] = f;
-            }
+            gs.color[c] = 1;
+            gs.color[c + 1] = 0.8 * f;
+            gs.color[c + 2] = 0.3 * f * f;
+            gs.color[c + 3] = f;
         }
-        glowPool.geo.attributes.position.needsUpdate = true;
-        glowPool.geo.attributes.color.needsUpdate = true;
+        sparkPool.geo.attributes.position.needsUpdate = true;
+        sparkPool.geo.attributes.color.needsUpdate = true;
+
+        // Integrate + write attributes for the fire pool.
+        for (let i = 0; i < POOL; i++) {
+            if (fs.life[i] <= 0) continue;
+            fs.life[i] -= dt;
+            if (fs.life[i] <= 0) {
+                fs.color[i * 4 + 3] = 0;
+                continue;
+            }
+            fs.vy[i] += fs.grav[i] * dt;
+            fs.x[i] += fs.vx[i] * dt;
+            fs.y[i] += fs.vy[i] * dt;
+            fs.z[i] += fs.vz[i] * dt;
+            const j = i * 3;
+            fs.position[j] = fs.x[i];
+            fs.position[j + 1] = fs.y[i];
+            fs.position[j + 2] = fs.z[i];
+            const f = fs.life[i] / fs.maxLife[i];
+            const flick = 0.8 + 0.2 * Math.sin(clock * 24 + i * 2.3);
+            const c = i * 4;
+            fs.color[c] = flick;
+            fs.color[c + 1] = 0.15 + 0.55 * f * flick;
+            fs.color[c + 2] = 0.08 * f;
+            fs.color[c + 3] = 0.9 * Math.min(1, f * 2.5);
+        }
+        firePool.geo.attributes.position.needsUpdate = true;
+        firePool.geo.attributes.color.needsUpdate = true;
     }
 
     function dispose() {
-        for (const p of [smokePool, glowPool]) {
+        for (const p of [smokePool, sparkPool, firePool]) {
             p.texture.dispose();
             p.material.dispose();
             p.geo.dispose();
@@ -264,5 +311,5 @@ export function createParticles() {
         group.clear();
     }
 
-    return { group, smoke, sparks, fire, burst, update, dispose };
+    return { group, smoke, sparks, fire, burst, explode, update, dispose };
 }

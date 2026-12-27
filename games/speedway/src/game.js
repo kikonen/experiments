@@ -301,7 +301,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.burn();
         }
         if (fx) {
-            fx.burst(v.x, v.z);
+            fx.explode(v.x, v.z);
             fx.fire(v.x, v.z, true);
         }
         logEvent('crash');
@@ -312,7 +312,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         stepVehicle(v, ZERO_CTRL, dt, gripAt(track, v.x, v.z));
         v.heading += crash.spin * dt;
         crash.spin *= Math.max(0, 1 - 1.6 * dt);
-        const damp = Math.max(0, 1 - 2.2 * dt);
+        const damp = Math.max(0, 1 - 2.8 * dt);
         v.vx *= damp;
         v.vz *= damp;
         v.speed = Math.hypot(v.vx, v.vz);
@@ -357,12 +357,11 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         crash.active = false;
         placePair(cx, cz, CONFIG.crash.respawnBack);
         damage.reset();
-        stun = CONFIG.crash.stun;
         rubberHold = 0;
         if (fx) fx.fire(cx, cz, false);
         if (carMesh) carMesh.setBurn(0);
         if (hooks && hooks.setNotice) {
-            hooks.setNotice('CRASH! PENALTY & RESET', CONFIG.crash.notice);
+            hooks.setNotice('CRASH!', CONFIG.crash.notice);
         }
         logEvent('crash-reset');
     }
@@ -490,10 +489,22 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             }
             if (fx) fx.update(dt);
             if (hud) hud.update(v, damage.state);
-            const k = 1 - Math.exp(-CONFIG.camera.lerp * dt);
-            camPos.set(v.x, CONFIG.camera.height, v.z + CONFIG.camera.back);
+            // Frame both cars: aim at their midpoint, pull back as they
+            // separate (capped) so neither escapes the screen.
+            const C = CONFIG.camera;
+            let tx = v.x;
+            let tz = v.z;
+            let zoom = 0;
+            if (cars[1]) {
+                const b = cars[1].v;
+                tx = (v.x + b.x) / 2;
+                tz = (v.z + b.z) / 2;
+                zoom = Math.min(Math.hypot(b.x - v.x, b.z - v.z), C.maxSpan);
+            }
+            const k = 1 - Math.exp(-C.lerp * dt);
+            camPos.set(tx, C.height + zoom * C.zoomH, tz + C.back + zoom * C.zoomB);
             camera.position.lerp(camPos, k);
-            look.set(v.x, 0, v.z);
+            look.set(tx, 0, tz);
             camera.lookAt(look);
         }
         renderer.render(scene, camera);

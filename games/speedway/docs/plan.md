@@ -83,3 +83,13 @@ One owner per file.
   particles burst(), AI driver syncTo(), config start/crash/rubber, ?crash=1
   smoke seam. Proof: 45/45 unit tests; smoke proves seam-crash -> crash ->
   crash-reset chain in-browser with zero errors.
+- 2026-12-27 — Crash/gap iteration (user feedback): equal start after crash
+  (stun handicap removed — it left the crashed player behind and fed the
+  gap-rule spiral); camera frames BOTH cars (midpoint aim, pull-back with
+  separation, capped at camera.maxSpan=140) so the AI never escapes the
+  screen; rubber gap retuned to a 160 m / 3 s backstop beyond the camera's
+  reach. Crash visuals: dedicated big fire pool (3.2 m additive sprites) +
+  explode() fireball dome (90 particles) + wider smoke ring — big flames
+  and explosion instead of a flashing car. Smoke harness captures a
+  deterministic flame frame (tmp/sp-crash.jpg, 0.6 s into the crash).
+  Proof: 45/45 unit, smoke chain + flame frame, zero errors.

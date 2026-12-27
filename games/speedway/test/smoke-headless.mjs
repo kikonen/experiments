@@ -46,13 +46,30 @@ const pending = new Map();
 const errors = [];
 const states = [];
 const events = [];
+let flameShot = false;
 
 function noteText(type, text) {
     if (type === 'error') errors.push(text);
     if (text.startsWith('speedway:state ')) {
         try { states.push(JSON.parse(text.slice(15))); } catch { }
     }
-    if (text.startsWith('speedway:event ')) events.push(text.slice(15));
+    if (text.startsWith('speedway:event ')) {
+        const name = text.slice(15);
+        events.push(name);
+        // deterministic FX frame: 0.6 s into the crash burn
+        if (name === 'crash' && !flameShot) {
+            flameShot = true;
+            setTimeout(async () => {
+                try {
+                    const shot2 = await send('Page.captureScreenshot',
+                        { format: 'jpeg', quality: 82 });
+                    writeFileSync(new URL('../../../tmp/sp-crash.jpg',
+                        import.meta.url),
+                        Buffer.from(shot2.result.data, 'base64'));
+                } catch { /* page gone */ }
+            }, 600);
+        }
+    }
 }
 
 ws.onmessage = (m) => {
@@ -103,6 +120,7 @@ console.log('events:', events.length ? events.join(',') : 'none');
 console.log('last:', JSON.stringify(last));
 console.log('errors:', errors.length ? errors : 'none');
 console.log('screenshot: tmp/sp-smoke.jpg', png.length, 'bytes');
+console.log('flame frame: tmp/sp-crash.jpg', flameShot ? 'captured' : 'MISSING');
 
 const aiMoved = last && last.ai &&
     (Math.abs(last.ai.x - 64) > 4 || Math.abs(last.ai.z - 236) > 4);
