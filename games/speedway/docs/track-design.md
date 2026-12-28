@@ -4,8 +4,8 @@ Source: director agent pass (R6), 2026-12-27, answering the user brief:
 "this test track is pretty is just square and thus a bit boring. Tracks
 could also go over track, to make driving a bit more interesting."
 
-Status: design input — concept decision pending (director recommends B).
-Build target: a post-round-5 batch, data + ~180 lines of renderer work.
+Status: BUILT — concept B shipped in round 6 as `track2.json`
+("Overpass Eight", selectable in Options). See docs/plan.md.
 
 ## 0. The current track, rendered
 

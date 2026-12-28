@@ -47,6 +47,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
     let track = null;
     let trackName = null;
+    let worldGen = 0;
     let path = null;
     let trackBuilt = null;
     let worldPromise = null;
@@ -100,14 +101,20 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
     async function loadWorld(name = 'track2') {
         if (track && trackName === name) return;
+        const gen = ++worldGen;
         const url = new URL('./track/' + name + '.json', import.meta.url);
         const res = await fetch(url);
         if (!res.ok) throw new Error(name + '.json: HTTP ' + res.status);
+        // Validate BEFORE disposing the old world: a failed load must
+        // leave the current track intact.
+        const loaded = loadTrack(await res.json());
+        // A newer loadWorld superseded this one — drop, don't assign.
+        if (gen !== worldGen) return;
         if (trackBuilt) {
             scene.remove(trackBuilt.group);
             trackBuilt.dispose();
         }
-        track = loadTrack(await res.json());
+        track = loaded;
         trackName = name;
         path = createPath(track);
         trackBuilt = buildTrack(track);
