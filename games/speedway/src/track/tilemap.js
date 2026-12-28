@@ -16,6 +16,36 @@ function isNum(v) {
     return typeof v === 'number' && Number.isFinite(v);
 }
 
+// Lower surfaces: a cell can carry a second level underneath the topmost one
+// (a road passing beneath a bridge deck). Sparse and optional; absent means
+// every cell has a single level.
+function loadUnder(json, cols, rows) {
+    if (json.under === undefined || json.under === null) return null;
+    if (!Array.isArray(json.under)) bad('under must be an array');
+    const cells = json.under.map((u, i) => {
+        if (!u || !Number.isInteger(u.c) || !Number.isInteger(u.r)
+            || u.c < 0 || u.c >= cols || u.r < 0 || u.r >= rows) {
+            bad(`under[${i}] needs integer c and r inside the grid`);
+        }
+        if (!isNum(u.h)) bad(`under[${i}].h = ${u.h} is not a finite number`);
+        return { c: u.c, r: u.r, h: u.h };
+    });
+    return cells.sort((a, b) => (a.r * cols + a.c) - (b.r * cols + b.c));
+}
+
+// Cell index -> lower heights, built once at load so lookups stay O(1).
+function indexUnder(cells, cols) {
+    if (!cells) return null;
+    const map = new Map();
+    for (const u of cells) {
+        const key = u.r * cols + u.c;
+        const list = map.get(key);
+        if (list) list.push(u.h);
+        else map.set(key, [u.h]);
+    }
+    return map;
+}
+
 export function loadTrack(json) {
     if (!json || typeof json !== 'object') bad('track is not an object');
     const { cols, rows, tiles, tileSize } = json;
@@ -69,11 +99,14 @@ export function loadTrack(json) {
     });
     const laps = json.laps === undefined ? 3 : json.laps;
     if (!Number.isInteger(laps) || laps < 1) bad('laps must be a positive integer');
+    const under = loadUnder(json, cols, rows);
     return {
         name: json.name || 'unnamed',
         tileSize, cols, rows,
         tiles: tiles.slice(),
         elev,
+        under,
+        underIndex: indexUnder(under, cols),
         props,
         start: { x: start.x, y: start.y, heading: start.heading },
         checkpoints: cps.map((c) => ({
@@ -116,6 +149,45 @@ export function elevAt(track, wx, wz) {
     const n = at(c0, r0) * (1 - tx) + at(c1, r0) * tx;
     const s = at(c0, r1) * (1 - tx) + at(c1, r1) * tx;
     return n * (1 - tz) + s * tz;
+}
+
+// Every surface height available at a world point: the topmost one first
+// (bilinear, exactly elevAt), then the marked lower levels of that cell.
+// Lower levels are flat nearest-cell values: a level beneath a deck has no
+// ramp of its own to interpolate.
+export function surfacesAt(track, wx, wz) {
+    const list = [elevAt(track, wx, wz)];
+    const index = track.underIndex;
+    if (index) {
+        const col = Math.floor(wx / track.tileSize);
+        const row = Math.floor(wz / track.tileSize);
+        if (col >= 0 && row >= 0 && col < track.cols && row < track.rows) {
+            const levels = index.get(row * track.cols + col);
+            if (levels) {
+                for (const h of levels) if (!list.includes(h)) list.push(h);
+            }
+        }
+    }
+    return list;
+}
+
+// The surface a body rides: the available height nearest its current one, so
+// a car under the deck keeps the ground level and a car on the deck keeps the
+// deck; a ramp offers one surface and glides. h is not a number (fresh car,
+// reset) -> the topmost, which is the old elevAt behaviour.
+export function surfaceNearest(track, wx, wz, h) {
+    const list = surfacesAt(track, wx, wz);
+    if (!isNum(h)) return list[0];
+    let best = list[0];
+    let bestD = Math.abs(best - h);
+    for (let i = 1; i < list.length; i++) {
+        const d = Math.abs(list[i] - h);
+        if (d < bestD) {
+            best = list[i];
+            bestD = d;
+        }
+    }
+    return best;
 }
 
 // Extra helper (beyond contract): circle-vs-prop test for the solid props
