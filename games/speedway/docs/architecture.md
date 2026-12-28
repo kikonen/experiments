@@ -52,10 +52,13 @@ single quotes, small functions. Every JS file must pass `node --check`.
 - `checkpoints`: ordered waypoints (~8 m radius), last one is the finish
   line; the car must pass them in order for a lap to count.
 - `checkpoints[].h` (optional): the road layer the cp lives on; capture
-  requires |elevAt(cell) − h| < 3 (track2's overpass crossing).
+  requires |car level − h| < 3 (track2's overpass crossing).
 - `elev` (optional): metres per cell, `cols * rows` finite numbers;
   absent = all-zero ground. Physics stays 2D — elev drives rendering
   and capture gating (the 2D-layer fudge of docs/track-design.md).
+- `under` (optional): sparse `[{ c, r, h }]` — extra levels a cell offers
+  BENEATH its topmost one (track2's ground road under the deck). Absent =
+  one level per cell; see docs/two-levels.md.
 - Tile ids (see `tiles.js`): 0 grass, 1 road, 2 dirt, 3 sand, 4 water
   (solid), 5 rock (solid), 6+ reserved for props (tree, rock, gate, …).
 
@@ -64,11 +67,16 @@ single quotes, small functions. Every JS file must pass `node --check`.
 ### `track/tilemap.js` (W2)
 
 ```js
-loadTrack(json) -> Track   // validate shape + optional elev layer, throws
+loadTrack(json) -> Track   // validate shape + optional elev/under, throws
 tileAt(track, wx, wz) -> id       // world meters -> tile id (out of bounds = 5)
 solidAt(track, wx, wz) -> bool
 gripAt(track, wx, wz) -> number   // 0..1 surface grip
-elevAt(track, wx, wz) -> number   // bilinear cell height; 0 w/o elev layer
+elevAt(track, wx, wz) -> number   // topmost bilinear height; 0 w/o elev layer
+surfacesAt(track, wx, wz) -> number[]  // topmost first, then the marked
+                                       // lower levels of that cell
+surfaceNearest(track, wx, wz, h) -> number
+// the available level nearest h; a non-finite h (fresh car, reset) gives
+// the topmost, i.e. the elevAt answer
 ```
 
 ### `track/tiles.js` (W2)
@@ -117,8 +125,10 @@ Instanced meshes per tile type + props; materials `MeshLambertMaterial`
 
 ```js
 createVehicle() -> V
-// V = { x, z, vx, vz, heading, steer, throttle, brake, handbrake,
+// V = { x, z, h, vx, vz, heading, steer, throttle, brake, handbrake,
 //       speed, slip, rpm, damage: 0 }
+// h = metres, the surface level the car rides; game.js resyncs it every
+// substep via surfaceNearest (docs/two-levels.md).
 stepVehicle(v, ctrl, dt, grip)
 // ctrl = { steer: -1..1, throttle: 0..1, brake: 0..1, handbrake: bool }
 // force-based bicycle model: engine along heading, lateral friction scaled

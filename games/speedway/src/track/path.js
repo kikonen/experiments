@@ -1,4 +1,4 @@
-import { solidAt, solidPropAt, gripAt, elevAt } from './tilemap.js';
+import { solidAt, solidPropAt, gripAt, surfacesAt } from './tilemap.js';
 
 const SNAP_ANGLES = 16;
 const SNAP_RINGS = 10;
@@ -75,11 +75,12 @@ export function createPath(track) {
         return !solidAt(track, cx, cz) && !solidPropAt(track, cx, cz);
     }
 
-    // Layer gate (metres): with a preferred h, only same-level ground
-    // counts; null h accepts anything (pre-elevation behaviour).
+    // Layer gate (metres): with a preferred h, only a cell that OFFERS that
+    // level counts — the road beneath a deck is ground, not deck. A null h
+    // accepts anything (pre-elevation behaviour).
     function layerOK(h, x, z) {
-        return h === null || h === undefined
-            || Math.abs(elevAt(track, x, z) - h) < 3;
+        if (h === null || h === undefined) return true;
+        return surfacesAt(track, x, z).some((s) => Math.abs(s - h) < 3);
     }
 
     function snapRing(x, z, minGrip, h) {

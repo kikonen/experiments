@@ -74,13 +74,16 @@ const rowOf = (z) => Math.round(z / TS - 0.5);
 // Frozen render contract for track2 (verified against the patched build.js,
 // where a same-surface neighbour on a different level - |dElev| >= 4, the
 // trunk under the deck - does not continue the ribbon):
-// 241 road cells = 218 ground (y = TILE_Y[ROAD]) + 15 flat deck cells at
+// 245 road quads = 241 road cells + 4 extra ground-level under-deck quads
+// (cols 23-24 x rows 26-27; placement in under-render.test.js)
+// = 218 ground (y = TILE_Y[ROAD]) + 15 flat deck cells at
 // y = 6 + 0.02 (rows 22-28 x cols 23-24, plus (24, 29)) + 8 ramp quads
 // bridging ground and deck. Ramp y is the cell-average formula
 // e + (hN + hS + hW + hE - 4e) / 4 + TILE_Y[ROAD], where a neighbour
 // counts only on the same surface AND within 4 of e.
 const GROUND_Y = 0.02;
 const DECK_Y = 6.02;
+const UNDER_CELLS = [[23, 26], [24, 26], [23, 27], [24, 27]];
 const DECK_CELLS = [];
 for (const r of [22, 23, 24, 25, 26, 27, 28]) {
     DECK_CELLS.push([23, r], [24, r]);
@@ -95,9 +98,9 @@ const RAMP_CELLS = new Map([
 
 test('road renders as instanced road-textured meshes', () => {
     assert.ok(roadMeshes.length >= 2, 'flat buckets + ramp buckets exist');
-    assert.equal(instances.length, 241, 'one instance per road cell');
     assert.equal(instances.length,
-        json.tiles.filter((v) => v === TILE.ROAD).length);
+        json.tiles.filter((v) => v === TILE.ROAD).length + UNDER_CELLS.length,
+        'one instance per road cell plus the under-deck quads');
 });
 
 test('every road instance sits at its road cell centre', () => {
@@ -143,7 +146,8 @@ test('ramp quads bridge ground and deck at the cell-average height', () => {
 
 test('ground road renders at the flat road offset', () => {
     const ground = instances.filter((p) => Math.abs(p.y - GROUND_Y) < 1e-9);
-    assert.equal(ground.length, 218);
+    assert.equal(ground.length, 218 + UNDER_CELLS.length,
+        'ground road cells plus the under-deck quads');
     // The under-track cells (rows 26-27, cols 22/25) stay at ground level
     // beneath the deck.
     for (const [c, r] of [[22, 26], [25, 26], [22, 27], [25, 27]]) {

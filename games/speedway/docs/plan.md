@@ -25,10 +25,10 @@ headless smoke test for the assembled page. Commit savepoints as we go.
 
 ## Proofs (current)
 
-- `node --test games/speedway/test/` — 130 passing (vehicle physics, damage,
-  tilemap + track1 + track2 validation, deck-render buckets and ramp
-  quads, race state machine, AI track-driving, road variants, props
-  flags + placement, car mesh).
+- `node --test games/speedway/test/` — 156 passing (vehicle physics, damage,
+  tilemap + track1 + track2 validation, two-level surfaces, deck-render
+  buckets and ramp quads, under-deck quads, race state machine, AI
+  track-driving, road variants, props flags + placement, car mesh).
 - `node games/speedway/test/smoke-headless.mjs` (server on :8123 first) —
   boots headless Chrome via CDP, auto-starts the race, asserts racing phase
   + crash chain + checkpoint events + pause/resume/quit-to-title flow
@@ -191,4 +191,28 @@ One owner per file.
   splash — 640px panel, 40vh-capped 16:9 hero, logo + tagline on a
   bottom gradient, SVG fallback on load error; judge SHIP 8.5 after
   two fixes (15px overflow scrollbar, blink floor 0.15 -> 0.65).
+
+- 2026-12-28 — Round-7 batch (user: a car on the road under the bridge was
+  drawn on top of it): one cell can now carry two levels. `track2.json`
+  gains a sparse `under` list (cols 22-25 x rows 26-27 at h 0; the extra
+  columns beat the bilinear bleed a cell before the deck edge). tilemap.js
+  adds `surfacesAt` / `surfaceNearest` (`elevAt` stays the topmost);
+  `vehicle.h` is the ridden level, resynced every substep by game.js and
+  read by the car mesh, the camera aim and every fx call; resets carry the
+  crash site's own level (`teleport` / `placePair`); and the three level
+  gates — race cp capture, driver waypoint + `syncTo`, path `layerOK` —
+  read the car's level instead of the terrain under it, so a grounded car
+  is no longer pushed out from under a deck. Renderer: build.js adds a
+  ground quad per marked cell only where the topmost sits >0.5 m above it,
+  and `surfaceMaskAt` counts a neighbour as the same surface when it offers
+  this cell's height, so the road reads continuous beneath the deck.
+  Physics stays 2D — no fall or airtime, and the deck's sides remain
+  climbable slopes; jumps and gaps are a later round. Tests +21: 156/156
+  (surfaces API on a synthetic bridge, under-deck render buckets, two-level
+  driving and the layer gate on track2). Proof: CDP probe
+  (tmp/round7-probe.mjs, gitignored) — autopilot lap, every marked-crossing
+  sample grounded at h 0 while the topmost read 6, the deck pass still at
+  6, zero page errors; smoke-headless green through the crash/reset chain;
+  side-view harness (tmp/crossing.html) puts one car per level at the
+  crossing. Docs: docs/two-levels.md.
 

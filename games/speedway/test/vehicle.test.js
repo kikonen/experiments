@@ -15,6 +15,7 @@ test('vehicle starts at rest', () => {
     const v = createVehicle();
     assert.equal(v.x, 0);
     assert.equal(v.z, 0);
+    assert.equal(v.h, 0, 'rides the ground level');
     assert.equal(v.speed, 0);
     assert.equal(v.damage, 0);
 });

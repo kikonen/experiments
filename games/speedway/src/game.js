@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { loadTrack, gripAt, solidAt, solidPropAt, elevAt } from './track/tilemap.js';
+import {
+    loadTrack, gripAt, solidAt, solidPropAt, elevAt, surfaceNearest,
+} from './track/tilemap.js';
 import { createPath } from './track/path.js';
 import { buildTrack } from './track/build.js';
 import { createVehicle, stepVehicle, wallHit } from './car/vehicle.js';
@@ -121,10 +123,10 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         scene.add(trackBuilt.group);
     }
 
-    // Visual elevation (metres) of a world point — render only, physics
-    // stays 2D. 0 on tracks without an elev layer.
-    function ey(x, z) {
-        return elevAt(track, x, z);
+    // The surface a car rides: one cell can offer two levels (a road under a
+    // bridge deck), so the car keeps the level it is on. Physics stays 2D.
+    function syncH(v) {
+        v.h = surfaceNearest(track, v.x, v.z, v.h);
     }
 
     function clearRace() {
@@ -185,6 +187,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (!controls) controls = createControls();
         damage = createDamage();
         const playerV = createVehicle(plSlot.x, plSlot.z, h0);
+        playerV.h = surfaceNearest(track, plSlot.x, plSlot.z, null);
         carMesh = createCarMesh(options.carColor || '#d23c2a');
         scene.add(carMesh.group);
         cars = [{ v: playerV, isAI: false }];
@@ -192,6 +195,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const aiMod = await optional('./ai/driver.js');
         if (aiMod) {
             const aiV = createVehicle(aiSlot.x, aiSlot.z, h0);
+            aiV.h = surfaceNearest(track, aiSlot.x, aiSlot.z, null);
             const mesh = createCarMesh('#3c7ad2');
             scene.add(mesh.group);
             drivers.push({
@@ -262,14 +266,16 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 speed: Math.round(v.speed * 10) / 10,
                 x: Math.round(v.x),
                 z: Math.round(v.z),
-                y: Math.round(ey(v.x, v.z) * 100) / 100,
+                y: Math.round(elevAt(track, v.x, v.z) * 100) / 100,
+                h: Math.round(v.h * 100) / 100,
                 crash: crash.active,
                 stun: Math.round(stun * 10) / 10,
                 ai: ai ? {
                     speed: Math.round(ai.speed * 10) / 10,
                     x: Math.round(ai.x),
                     z: Math.round(ai.z),
-                    ay: Math.round(ey(ai.x, ai.z) * 100) / 100,
+                    y: Math.round(elevAt(track, ai.x, ai.z) * 100) / 100,
+                    h: Math.round(ai.h * 100) / 100,
                 } : null,
             }));
         }, 400);
@@ -287,6 +293,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const ez = v.z;                 // embedded (solid) position
         v.x = px;
         v.z = pz;                       // back onto free ground
+        syncH(v);                       // the push-back can change level
         let nx = px - ex;
         let nz = pz - ez;               // fallback: back-out direction
         const fl = Math.hypot(nx, nz);
@@ -322,7 +329,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (sev > 0.05) {
             dmg.hit(sev);
             if (sfx) sfx.impact(sev);
-            if (fx) fx.sparks(v.x, v.z, 8, ey(v.x, v.z));
+            if (fx) fx.sparks(v.x, v.z, 8, v.h);
         }
         if (sev >= CONFIG.crash.sev) {
             if (who) beginAiCrash(who);
@@ -342,7 +349,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.burn();
         }
         if (fx) {
-            const y = ey(v.x, v.z);
+            const y = v.h;
             fx.explode(v.x, v.z, y);
             fx.fire(v.x, v.z, true, y);
         }
@@ -359,7 +366,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             sfx.burn();
         }
         if (fx) {
-            const y = ey(d.v.x, d.v.z);
+            const y = d.v.h;
             fx.explode(d.v.x, d.v.z, y);
             fx.fire(d.v.x, d.v.z, true, y);
         }
@@ -379,7 +386,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         v.speed = Math.hypot(v.vx, v.vz);
         v.rpm = 0.15;
         if (fx) {
-            const y = ey(v.x, v.z);
+            const y = v.h;
             fx.fire(v.x, v.z, true, y);
             fx.smoke(v.x, v.z, 1, y);
         }
@@ -390,10 +397,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (stepSpin(v, crash, dt)) doCrashReset();
     }
 
-    function teleport(v, slot) {
+    // `layer` is the surface the car should ride once it is back on the road.
+    function teleport(v, slot, layer) {
         const spd = CONFIG.crash.respawnSpeed;
         v.x = slot.x;
         v.z = slot.z;
+        v.h = surfaceNearest(track, slot.x, slot.z, layer);
         v.heading = slot.heading;
         v.vx = Math.cos(slot.heading) * spd;
         v.vz = Math.sin(slot.heading) * spd;
@@ -412,16 +421,19 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
 
     // Both cars back onto the road: `back` metres before (x, z) along the
     // checkpoint loop (0 = at the point itself), side by side, facing on.
-    function placePair(x, z, back) {
-        const h = ey(x, z);   // preferred layer: deck crashes reset on deck
+    // `layer` is the level to reset onto — the crash site's own, so a deck
+    // crash resets on the deck and a car under the deck stays on the ground.
+    function placePair(x, z, back, layer) {
+        const h = Number.isFinite(layer)
+            ? layer : surfaceNearest(track, x, z, null);
         const p = back > 0 ? path.behind(x, z, back) : path.project(x, z);
         const snap = path.roadSnap(p.x, p.z, 0.85, h);
         const [pl0, ai0] = path.pair(snap.x, snap.z, p.dirX, p.dirZ,
             CONFIG.start.lateral, h);
         const pl = safeSlot(pl0, h);
         const ai = safeSlot(ai0, h);
-        teleport(cars[0].v, pl);
-        if (autoDriver) autoDriver.syncTo(pl.x, pl.z, pl.heading);
+        teleport(cars[0].v, pl, h);
+        if (autoDriver) autoDriver.syncTo(pl.x, pl.z, pl.heading, h);
         if (cars[1] && drivers[0]) {
             const d = drivers[0];
             if (d.crash.active) {
@@ -432,8 +444,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 logEvent('ai-crash-reset');
             }
             d.damage.reset();
-            teleport(cars[1].v, ai);
-            drivers[0].driver.syncTo(ai.x, ai.z, ai.heading);
+            teleport(cars[1].v, ai, h);
+            drivers[0].driver.syncTo(ai.x, ai.z, ai.heading, h);
         }
     }
 
@@ -442,7 +454,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const cx = v.x;
         const cz = v.z;
         crash.active = false;
-        placePair(cx, cz, CONFIG.crash.respawnBack);
+        placePair(cx, cz, CONFIG.crash.respawnBack, v.h);
         damage.reset();
         rubberHold = 0;
         if (fx) fx.fire(cx, cz, false);
@@ -461,15 +473,15 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const cz = v.z;
         d.crash.active = false;
         const p = path.behind(cx, cz, CONFIG.crash.respawnBack);
-        const h = ey(cx, cz);
+        const h = v.h;
         const snap = path.roadSnap(p.x, p.z, 0.85, h);
         const slot = safeSlot({
             x: snap.x,
             z: snap.z,
             heading: Math.atan2(p.dirZ, p.dirX),
         }, h);
-        teleport(v, slot);
-        d.driver.syncTo(slot.x, slot.z, slot.heading);
+        teleport(v, slot, h);
+        d.driver.syncTo(slot.x, slot.z, slot.heading, h);
         d.damage.reset();
         if (fx) fx.fire(cx, cz, false);
         d.mesh.setBurn(0);
@@ -482,7 +494,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         const order = race.state.order;
         const slower = order[order.length - 1];
         const sv = cars[slower].v;
-        placePair(sv.x, sv.z, 0);
+        placePair(sv.x, sv.z, 0, sv.h);
         if (slower === 0) stun = CONFIG.rubber.stun;
         else aiStun = CONFIG.rubber.stun;
         penaltySpin = { car: slower, t: CONFIG.rubber.notice };
@@ -578,6 +590,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             ctrl = controls.ctrl;
             stepVehicle(v, ctrl, dt, gripAt(track, v.x, v.z));
         }
+        syncH(v);
         collide(v, px, pz, null);
 
         for (const d of drivers) {
@@ -597,11 +610,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                         gripAt(track, d.v.x, d.v.z));
                 }
             }
+            syncH(d.v);
             collide(d.v, ax, az, d);
             if (fx && !d.crash.active) {
                 const smoke = Math.min(1, Math.max(0, (d.v.slip - 0.15) * 2)
                     + d.damage.state.smoke);
-                const y = ey(d.v.x, d.v.z);
+                const y = d.v.h;
                 fx.smoke(d.v.x, d.v.z, smoke, y);
                 if (d.damage.state.burned) fx.fire(d.v.x, d.v.z, true, y);
             }
@@ -633,7 +647,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             // smoke() must be called every frame: level 0 drains the source
             const smoke = Math.min(1, Math.max(0, (v.slip - 0.15) * 2) +
                 damage.state.smoke);
-            const y = ey(v.x, v.z);
+            const y = v.h;
             fx.smoke(v.x, v.z, smoke, y);
             if (damage.state.burned) fx.fire(v.x, v.z, true, y);
         }
@@ -644,11 +658,11 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const v = cars[0].v;
             if (carMesh) {
                 carMesh.setPose(v, damage.state, dt);
-                carMesh.group.position.y = ey(v.x, v.z);
+                carMesh.group.position.y = v.h;
             }
             for (const d of drivers) {
                 d.mesh.setPose(d.v, d.damage.state, dt);
-                d.mesh.group.position.y = ey(d.v.x, d.v.z);
+                d.mesh.group.position.y = d.v.h;
             }
             sceneT += dt;
             // registered checkpoints: blink their pennants hidden
@@ -682,11 +696,13 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const C = CONFIG.camera;
             let tx = v.x;
             let tz = v.z;
+            let ty = v.h;
             let zoom = 0;
             if (cars[1]) {
                 const b = cars[1].v;
                 tx = (v.x + b.x) / 2;
                 tz = (v.z + b.z) / 2;
+                ty = (v.h + b.h) / 2;
                 zoom = Math.min(Math.hypot(b.x - v.x, b.z - v.z), C.maxSpan);
             }
             const height = C.height + zoom * C.zoomH;
@@ -698,8 +714,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const k = 1 - Math.exp(-C.lerp * dt);
             camPos.set(tx, height, tz + bias + back);
             camera.position.lerp(camPos, k);
-            // Aim carries the car elevation so a ramp climb pitches down.
-            look.set(tx, ey(tx, tz), tz + bias);
+            // Aim carries the cars' level so a ramp climb pitches down.
+            look.set(tx, ty, tz + bias);
             camera.lookAt(look);
             // fog follows the zoom so pull-back stays clear
             scene.fog.near = height * 3.4;

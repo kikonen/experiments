@@ -34,6 +34,11 @@ function noise(t, seed) {
         + 0.45 * Math.sin(t * 0.63 + seed * 7.7 + 1.9);
 }
 
+// The level a car rides; a car built without h reads the topmost surface.
+function carLevel(track, v) {
+    return Number.isFinite(v.h) ? v.h : elevAt(track, v.x, v.z);
+}
+
 export function createAIDriver(track, opts = {}) {
     const level = clamp(opts.difficulty | 0, 0, CONFIG.ai.length - 1);
     const diff = CONFIG.ai[level];
@@ -114,7 +119,7 @@ export function createAIDriver(track, opts = {}) {
         let wob = noise(t, level + 1) * diff.error * WOBBLE_M;
         // On elevated cells clamp the wobble so the visual car cannot be
         // dragged off the deck edge (brief: keep wobble within half width).
-        if (elevAt(track, v.x, v.z) > 0) {
+        if (carLevel(track, v) > 0) {
             wob = clamp(wob, -ts / 2, ts / 2);
         }
         let dx = ax - v.x;
@@ -198,8 +203,8 @@ export function createAIDriver(track, opts = {}) {
         const brake = err < 0 ? clamp(-err * 0.25, 0, 1) : 0;
 
         // Checkpoint capture; a fast car may swallow several at once.
-        // Layer-gated: a car under a deck cp does not capture it.
-        const carY = elevAt(track, v.x, v.z);
+        // Layer-gated on the car's own ridden level.
+        const carY = carLevel(track, v);
         while (dist(a, v.x, v.z) < WP_RADIUS
                 && Math.abs(carY - a.h) < 3) {
             wp = (wp + 1) % n;
@@ -223,10 +228,11 @@ export function createAIDriver(track, opts = {}) {
 
     // After a teleport (respawn reset): retarget the pursued waypoint to the
     // nearest checkpoint that is not well behind the current heading.
-    function syncTo(x, z, heading) {
+    // `h` is the car's ridden level; without it the topmost surface is used.
+    function syncTo(x, z, heading, h) {
         const hx = Math.cos(heading);
         const hz = Math.sin(heading);
-        const carY = elevAt(track, x, z);
+        const carY = Number.isFinite(h) ? h : elevAt(track, x, z);
         let best = 0;
         let bs = Infinity;
         for (let i = 0; i < n; i++) {
