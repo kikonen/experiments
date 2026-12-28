@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
     TILE, createTileTextures, surfaceMaskAt, createSurfaceTextures,
 } from './tiles.js';
-import { elevAt } from './tilemap.js';
+import { elevAt, surfacesAt } from './tilemap.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
@@ -108,7 +108,8 @@ export function buildTrack(track) {
                     continue;
                 }
                 const mask = surfaceMaskAt(
-                    track.tiles, track.cols, track.rows, col, row, id, elev);
+                    track.tiles, track.cols, track.rows, col, row, id, elev,
+                    track.underIndex);
                 const buckets = maskedCells[id] || (maskedCells[id] = {});
                 (buckets[mask] = buckets[mask] || []).push(cell);
                 continue;
@@ -177,6 +178,51 @@ export function buildTrack(track) {
                 d.rotation.set(-Math.atan(p.sz), 0, Math.atan(p.sx));
             });
             group.add(mesh);
+        }
+    }
+
+    // Ground-level quads beneath a deck: a marked lower level gets an extra
+    // quad only where the topmost sits meaningfully above it, so a marked
+    // cell whose topmost already equals the lower height keeps its single
+    // ground quad instead of a duplicate that z-fights.
+    function buildUnderQuads() {
+        if (!track.under) return;
+        const buckets = {};
+        for (const u of track.under) {
+            const id = track.tiles[u.r * track.cols + u.c];
+            const x = (u.c + 0.5) * ts;
+            const z = (u.r + 0.5) * ts;
+            if (elevAt(track, x, z) - u.h <= 0.5) continue;
+            // Neighbour counts when it offers this same level as a surface.
+            const same = (c, r) => c >= 0 && r >= 0 && c < track.cols
+                && r < track.rows
+                && track.tiles[r * track.cols + c] === id
+                && surfacesAt(track, (c + 0.5) * ts, (r + 0.5) * ts)
+                    .includes(u.h);
+            let mask = 0;
+            if (same(u.c, u.r - 1)) mask |= 1;
+            if (same(u.c + 1, u.r)) mask |= 2;
+            if (same(u.c, u.r + 1)) mask |= 4;
+            if (same(u.c - 1, u.r)) mask |= 8;
+            const byMask = buckets[id] || (buckets[id] = {});
+            (byMask[mask] = byMask[mask] || []).push({ x, z, h: u.h });
+        }
+        for (const key of Object.keys(buckets)) {
+            const id = Number(key);
+            const texs = surfTexs(id);
+            for (const mkey of Object.keys(buckets[id])) {
+                const pts = buckets[id][mkey];
+                const geo = new THREE.PlaneGeometry(ts, ts);
+                geo.rotateX(-Math.PI / 2);
+                const mat = new THREE.MeshLambertMaterial({
+                    map: texs[Number(mkey)],
+                });
+                const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
+                instanceGrid(mesh, dummy, pts, 0, (d, p) => {
+                    d.position.y = TILE_Y[id] + p.h;
+                });
+                group.add(mesh);
+            }
         }
     }
 
@@ -298,6 +344,7 @@ export function buildTrack(track) {
     }
 
     buildChevrons();
+    buildUnderQuads();
     buildRails();
     buildShadow();
 

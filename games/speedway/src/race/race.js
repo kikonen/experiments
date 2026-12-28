@@ -77,9 +77,12 @@ export function createRace(track, opts = {}) {
                 const dx = c.car.v.x - cp.x;
                 const dz = c.car.v.z - cp.z;
                 if (dx * dx + dz * dz > r2) continue;
-                // Layer gate: a car below a deck checkpoint (crossing) does
-                // not capture it — plan-view overlap must not skip laps.
-                if (Math.abs(elevAt(track, c.car.v.x, c.car.v.z) - cp.h) >= 3) {
+                // Layer gate: the car's OWN level decides, so a ground car
+                // crossing beneath a deck cp still captures it while a car
+                // on the deck does not. A car without h reads the topmost.
+                const carH = Number.isFinite(c.car.v.h)
+                    ? c.car.v.h : elevAt(track, c.car.v.x, c.car.v.z);
+                if (Math.abs(carH - cp.h) >= 3) {
                     continue;
                 }
                 ev.push({ type: 'cp', car: i, cp: c.cp });

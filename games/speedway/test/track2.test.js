@@ -6,8 +6,8 @@ import { register } from 'node:module';
 // track2 (Overpass Eight) carries the elevation layer. race/path/driver
 // reach tiles.js -> bare 'three'; register the stub hook BEFORE imports.
 register('./three-stub-hook.mjs', import.meta.url);
-const { loadTrack, elevAt, solidAt, solidPropAt, gripAt } =
-    await import('../src/track/tilemap.js');
+const { loadTrack, elevAt, solidAt, solidPropAt, gripAt, surfacesAt,
+    surfaceNearest } = await import('../src/track/tilemap.js');
 const { surfaceMaskAt, roadMaskAt, TILE } =
     await import('../src/track/tiles.js');
 const { createPath } = await import('../src/track/path.js');
@@ -323,14 +323,21 @@ test('race: plan-view overlap with the wrong layer does not capture', () => {
 
 // ------------------------------------------------------- full AI lap -------
 
+// The substep game.js runs around the physics: sync the ridden level.
+function syncH(track, v) {
+    v.h = surfaceNearest(track, v.x, v.z, v.h);
+}
+
 test('AI completes 3 full laps on track2 through the h-gated race', () => {
     const race = createRace(track2, { laps: 99 });
     const v = createVehicle(track2.start.x * TS, track2.start.y * TS,
         track2.start.heading);
+    syncH(track2, v);
     const driver = createAIDriver(track2, { difficulty: 1 });
     race.reset([{ v }]);
     const DT = 1 / 120;
     const steps = Math.round(260 / DT);
+    let underDeck = 0;
     for (let i = 0; i < steps; i++) {
         const px = v.x;
         const pz = v.z;
@@ -340,10 +347,119 @@ test('AI completes 3 full laps on track2 through the h-gated race', () => {
             v.x = px;
             v.z = pz;
         }
+        syncH(track2, v);
+        if (v.h === 0 && elevAt(track2, v.x, v.z) >= 5.9) underDeck++;
         race.update(DT);
         assert.ok(Number.isFinite(v.x) && Number.isFinite(v.z),
             `finite position at step ${i}`);
     }
     assert.ok(race.state.lapsDone[0] >= 3,
         `AI completed ${race.state.lapsDone[0]} laps, needs 3`);
+    assert.ok(underDeck > 0,
+        'the lap crosses beneath the deck at ground level');
+});
+
+// ------------------------------------------- two levels at the crossing --
+
+// Synthetic 12x12: a ground road on rows 5-6 crossed by a deck (cols 5-6,
+// rows 3-8) at elev 6. The crossing cells carry the ground level as a lower
+// surface, the way track2 marks the road beneath its bridge.
+function buildCrossingTrack(cps) {
+    const tiles = new Array(144).fill(1);
+    const elev = new Array(144).fill(0);
+    for (const r of [3, 4, 5, 6, 7, 8]) {
+        for (const c of [5, 6]) elev[r * 12 + c] = 6;
+    }
+    const under = [];
+    for (const r of [5, 6]) {
+        for (const c of [4, 5, 6, 7]) under.push({ c, r, h: 0 });
+    }
+    return loadTrack({
+        name: 'crossing', tileSize: TS, cols: 12, rows: 12, tiles, elev,
+        under, props: [],
+        start: { x: 2.5, y: 5.5, heading: 0 },
+        checkpoints: cps,
+        laps: 1,
+    });
+}
+
+// Walk a car through the given points, one race update per point, and report
+// the checkpoint indices it captured.
+function capturesAt(track, h, points) {
+    const race = createRace(track);
+    const car = { v: { x: points[0][0], z: points[0][1], h } };
+    race.reset([car]);
+    race.update(3.5);
+    const got = [];
+    for (const [x, z] of points) {
+        car.v.x = x;
+        car.v.z = z;
+        for (const e of race.update(1 / 120)) {
+            if (e.type === 'cp') got.push(e.cp);
+        }
+    }
+    return got;
+}
+
+test('track2 marks the ground road under the deck crossing', () => {
+    assert.equal(track2.under.length, 8);
+    for (const u of track2.under) {
+        assert.equal(u.h, 0, 'the ground level');
+        assert.ok(u.r === 26 || u.r === 27, `crossing row, got ${u.r}`);
+        assert.ok(u.c >= 22 && u.c <= 25, `deck cols plus one, got ${u.c}`);
+    }
+    for (const c of [23, 24]) {
+        for (const r of [26, 27]) {
+            const wx = (c + 0.5) * TS;
+            const wz = (r + 0.5) * TS;
+            assert.equal(elevAt(track2, wx, wz), 6, 'deck overhead');
+            assert.deepEqual(surfacesAt(track2, wx, wz), [6, 0], 'two levels');
+        }
+    }
+});
+
+test('a car driven west along the ground road stays under the deck', () => {
+    const v = createVehicle(26 * TS, 27.5 * TS, Math.PI);
+    syncH(track2, v);
+    const samples = [];
+    const DT = 1 / 120;
+    for (let i = 0; i < 480; i++) {
+        stepVehicle(v,
+            { steer: 0, throttle: 1, brake: 0, handbrake: false }, DT, 1);
+        syncH(track2, v);
+        if (v.x >= 176 && v.x < 208) {
+            samples.push({ h: v.h, top: elevAt(track2, v.x, v.z) });
+        }
+    }
+    assert.ok(samples.length > 20,
+        `sampled the crossing, got ${samples.length}`);
+    assert.equal(Math.max(...samples.map((s) => s.top)), 6, 'deck overhead');
+    assert.ok(samples.every((s) => s.h === 0), 'rode the ground, not the deck');
+    assert.ok(v.x < 176, `drove out the far side, x=${v.x}`);
+});
+
+test('race: the layer gate reads the car level, not the topmost surface', () => {
+    const track = buildCrossingTrack([
+        { x: 2.5, y: 5.5 }, { x: 5.5, y: 5.5 }, { x: 9.5, y: 5.5 },
+    ]);
+    const pts = [[2.5 * TS, 5.5 * TS], [5.5 * TS, 5.5 * TS],
+        [9.5 * TS, 5.5 * TS]];
+    assert.equal(elevAt(track, pts[1][0], pts[1][1]), 6, 'deck over cp1');
+    assert.deepEqual(capturesAt(track, 0, pts), [0, 1, 2],
+        'a ground car takes the cp beneath the deck');
+    assert.deepEqual(capturesAt(track, 6, pts), [],
+        'a deck-level car takes no ground cp');
+});
+
+test('path: roadSnap with h=0 keeps a car under the deck', () => {
+    const track = buildCrossingTrack([
+        { x: 2.5, y: 5.5 }, { x: 5.5, y: 5.5 }, { x: 9.5, y: 5.5 },
+    ]);
+    const path = createPath(track);
+    const x = 5.5 * TS;
+    const z = 5.5 * TS;
+    assert.equal(elevAt(track, x, z), 6, 'deck overhead');
+    const r = path.roadSnap(x, z, 0.85, 0);
+    assert.equal(r.x, x, 'the ground level is offered here: stay put');
+    assert.equal(r.z, z);
 });

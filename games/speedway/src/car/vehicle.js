@@ -20,6 +20,7 @@ function approach(cur, tgt, maxStep) {
 export function createVehicle(x = 0, z = 0, heading = 0) {
     return {
         x, z,
+        h: 0,                   // metres: the surface level the car rides
         vx: 0, vz: 0,
         heading,
         steer: 0,               // eased steering ANGLE in radians (not -1..1)

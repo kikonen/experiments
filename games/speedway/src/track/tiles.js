@@ -93,12 +93,17 @@ export function createTileTextures() {
 // 0 = north (row-1), 1 = east (col+1), 2 = south (row+1), 3 = west (col-1).
 // Out-of-bounds neighbours count as NOT the same id.
 // With an elev layer, a neighbour at a DIFFERENT height is also NOT the
-// same id (a deck seam against a ramp must fade, not ribbon through).
-export function surfaceMaskAt(tiles, cols, rows, col, row, id, elev) {
+// same id (a deck seam against a ramp must fade, not ribbon through) —
+// unless the neighbour carries an UNDER level equal to this one, so a
+// ground road reads continuous beneath a deck instead of fading out.
+export function surfaceMaskAt(
+    tiles, cols, rows, col, row, id, elev, underIndex) {
     const own = elev ? (elev[row * cols + col] || 0) : 0;
     const isSame = (c, r) => c >= 0 && c < cols && r >= 0 && r < rows
         && tiles[r * cols + c] === id
-        && (!elev || (elev[r * cols + c] || 0) === own);
+        && (!elev || (elev[r * cols + c] || 0) === own
+            || (underIndex && (underIndex.get(r * cols + c) || [])
+                .includes(own)));
     let mask = 0;
     if (isSame(col, row - 1)) mask |= 1;
     if (isSame(col + 1, row)) mask |= 2;
