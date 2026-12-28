@@ -187,7 +187,9 @@ export function createParticles() {
         for (let i = 0; i < fires.length; i++) {
             const dx = fires[i].x - x;
             const dz = fires[i].z - z;
-            if (dx * dx + dz * dz < 1) { idx = i; break; }
+            if (dx * dx + dz * dz < 1 && Math.abs(fires[i].y - y) < 3) {
+                idx = i; break;
+            }
         }
         if (on) {
             if (idx < 0) fires.push({ x, z, y });

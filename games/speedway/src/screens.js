@@ -123,7 +123,9 @@ export function mountScreens(hooks = {}) {
     photo.src = 'speedway-preview.jpg';
     photo.alt = 'red rally car drifting through a gravel corner';
     photo.addEventListener('error', () => {
-        splash.innerHTML = splashSvg();
+        const svg = document.createElement('div');
+        svg.innerHTML = splashSvg();
+        photo.replaceWith(svg.firstElementChild);
     }, { once: true });
     const splashOverlay = el('div', 'splash-overlay');
     splashOverlay.append(

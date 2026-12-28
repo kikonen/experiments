@@ -20,7 +20,8 @@ single quotes, small functions. Every JS file must pass `node --check`.
 | `src/main.js`, `src/screens.js`, `src/options.js` | W1 shell |
 | `src/config.js` | main session (read-only for writers) |
 | `src/game.js` | main session (placeholder now, wired at integration) |
-| `src/track/tilemap.js`, `tiles.js`, `build.js`, `track1.json` | W2 track |
+| `src/track/tilemap.js`, `tiles.js`, `tiledefs.js`, `build.js` | W2 track |
+| `src/track/track1.json`, `track2.json` | W2 track |
 | `src/track/path.js` | main session (gameplay resets) |
 | `src/car/vehicle.js`, `controls.js`, `damage.js`, `mesh.js` | W3 car |
 | `src/race/race.js`, `hud.js` | M2 (integration) |
@@ -29,7 +30,7 @@ single quotes, small functions. Every JS file must pass `node --check`.
 | `src/fx/particles.js` | M2 (integration) |
 | `test/` | main session |
 
-## Track data — `track/track1.json`
+## Track data — `track/track1.json` / `track2.json`
 
 ```json
 {
@@ -50,6 +51,11 @@ single quotes, small functions. Every JS file must pass `node --check`.
   (may be fractional); world meters = tile * tileSize.
 - `checkpoints`: ordered waypoints (~8 m radius), last one is the finish
   line; the car must pass them in order for a lap to count.
+- `checkpoints[].h` (optional): the road layer the cp lives on; capture
+  requires |elevAt(cell) − h| < 3 (track2's overpass crossing).
+- `elev` (optional): metres per cell, `cols * rows` finite numbers;
+  absent = all-zero ground. Physics stays 2D — elev drives rendering
+  and capture gating (the 2D-layer fudge of docs/track-design.md).
 - Tile ids (see `tiles.js`): 0 grass, 1 road, 2 dirt, 3 sand, 4 water
   (solid), 5 rock (solid), 6+ reserved for props (tree, rock, gate, …).
 
@@ -58,18 +64,22 @@ single quotes, small functions. Every JS file must pass `node --check`.
 ### `track/tilemap.js` (W2)
 
 ```js
-loadTrack(json) -> Track          // validate shape, throws Error on bad input
+loadTrack(json) -> Track   // validate shape + optional elev layer, throws
 tileAt(track, wx, wz) -> id       // world meters -> tile id (out of bounds = 5)
 solidAt(track, wx, wz) -> bool
 gripAt(track, wx, wz) -> number   // 0..1 surface grip
+elevAt(track, wx, wz) -> number   // bilinear cell height; 0 w/o elev layer
 ```
 
 ### `track/tiles.js` (W2)
 
 ```js
+// tiledefs.js holds the pure constants (no three import — race/path/
+// tilemap import from there so node tests stay three-free);
+// tiles.js re-exports both.
 TILE = { GRASS: 0, ROAD: 1, DIRT: 2, SAND: 3, WATER: 4, ROCK: 5 }
 TILE_DEFS = { 0: { name, grip }, ... }   // solid: true for water/rock
-createTileTextures() -> { [id]: THREE.Texture }
+createTileTextures() -> { [id]: THREE.Texture }   // tiles.js
 ```
 
 Textures: 128 px seamless (tileable) canvas-generated; draw with wrap-around
@@ -83,10 +93,12 @@ createPath(track) -> P
 //   nearest point on the closed checkpoint polyline; s = arc
 //   distance from cp0 in [0, loopLen).
 // P.behind(x, z, meters) -> { x, z, dirX, dirZ }  walk back along loop
-// P.roadSnap(x, z, minGrip = 0) -> { x, z }
+// P.roadSnap(x, z, minGrip = 0, h = null) -> { x, z }
 //   nearest non-solid, prop-free point; minGrip > 0 prefers
 //   high-grip ground (respawns land on road), falls back to free.
-// P.pair(x, z, dirX, dirZ, lat) -> [slot, slot]
+//   With h, a road point at elevation h is preferred (deck/ground
+//   seams on elevated tracks).
+// P.pair(x, z, dirX, dirZ, lat, h = null) -> [slot, slot]
 //   two side-by-side placements, slot 0 left of travel.
 ```
 
@@ -95,7 +107,7 @@ Used by `game.js` for the start grid and the crash/rubber resets.
 ### `track/build.js` (W2)
 
 ```js
-buildTrack(track) -> { group, dispose() }
+buildTrack(track) -> { group, dispose(), flags, update(t, hiddenCps) }
 ```
 
 Instanced meshes per tile type + props; materials `MeshLambertMaterial`
@@ -120,8 +132,9 @@ wallHit(v, nx, nz, impactSpeed) -> void
 ### `fx/particles.js` (main session)
 
 ```js
-createParticles() -> { group, smoke(x, z, level), sparks(x, z, n),
-    fire(x, z, on), burst(x, z), explode(x, z), update(dt), dispose() }
+createParticles() -> { group, smoke(x, z, level, y), sparks(x, z, n, y),
+    fire(x, z, on, y), burst(x, z, y), explode(x, z, y), update(dt),
+    dispose() }   // y = world height (elevated decks); 0 on flat tracks
 ```
 
 Three pools: smoke (NormalBlending), sparks (small additive), fire (big
@@ -187,7 +200,8 @@ bursts).
 
 ```js
 // options.js
-DEFAULTS = { laps: 3, difficulty: 1, music: 0.7, sfx: 0.8, carColor: '#d23c2a' }
+DEFAULTS = { laps: 3, difficulty: 1, track: 'track2', music: 0.7,
+    sfx: 0.8, carColor: '#d23c2a' }
 load() -> opts            // merged with DEFAULTS, localStorage 'speedway.opts'
 save(opts)
 

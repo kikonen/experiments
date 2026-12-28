@@ -162,9 +162,11 @@ One owner per file.
   crosses itself once with the 2D-layer fudge from `docs/track-design.md`;
   track1 "Sandpit Ring" stays as the regression baseline and the
   zero-elev control. Renderer: bilinear `elevAt` + elev validation in
-  tilemap.js; `surfaceMaskAt` seam rule — same-id neighbours 4 m or more
-  apart are not surface-continuous (the crossing first rendered as a
-  tilted ramp because the under-deck trunk counted as continuation);
+  tilemap.js; build.js `nbE` rule — same-id neighbours 4 m or more apart
+  are not surface-continuous (the crossing first rendered as a tilted
+  ramp because the under-deck trunk counted as continuation), while
+  `surfaceMaskAt` fades texture at any same-id elev step (ramp quads
+  keep the pure-id mask by design);
   tilted ramp quads + chevrons, auto rails, shadow quads, masked-bucket
   lift, plain-ground buckets lift by cell height; props, car, camera and
   particles honour Y; `cp.h` gates capture per layer (race, driver,
