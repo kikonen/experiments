@@ -262,15 +262,17 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 speed: Math.round(v.speed * 10) / 10,
                 x: Math.round(v.x),
                 z: Math.round(v.z),
+                y: Math.round(ey(v.x, v.z) * 100) / 100,
                 crash: crash.active,
                 stun: Math.round(stun * 10) / 10,
                 ai: ai ? {
                     speed: Math.round(ai.speed * 10) / 10,
                     x: Math.round(ai.x),
                     z: Math.round(ai.z),
+                    ay: Math.round(ey(ai.x, ai.z) * 100) / 100,
                 } : null,
             }));
-        }, 1500);
+        }, 400);
     }
 
     function logEvent(name) {
