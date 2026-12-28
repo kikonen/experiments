@@ -48,5 +48,8 @@ must return nothing.
   cube, transparent background); browsers that ignore SVG favicons fall back
   to `/favicon.ico`.
 - The header carries the KI productions brand mark (inline SVG pixel letters
-  + cube, links to the YouTube channel) and the footer links the source repo
-  and "KI productions" - keep all three when editing the layout.
+  + cube, links to the YouTube channel); the footer links the main page
+  (https://www.ikari.fi/ - official; ikari.fi also resolves), the source
+  repo and "KI productions" - keep all four when editing the layout. The
+  main-page link is the only way visitors reach the contact info - never
+  drop it.
