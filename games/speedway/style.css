@@ -492,6 +492,71 @@ input[type='range'] {
     word-break: break-word;
 }
 
+/* --- debug tools --------------------------------------------------------- */
+
+.debug-panel {
+    position: absolute;
+    top: 50%;
+    right: 10px;
+    transform: translateY(-50%);
+    z-index: 15;
+    width: 216px;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    padding: 10px;
+}
+
+.debug-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.debug-title {
+    color: var(--accent);
+    letter-spacing: 0.14em;
+    font-size: 0.85rem;
+}
+
+.debug-panel .debug-close {
+    padding: 2px 8px;
+    font-size: 0.68rem;
+}
+
+.debug-readout {
+    color: var(--dim);
+    font-size: 0.72rem;
+    white-space: pre;
+    margin-bottom: 8px;
+}
+
+.debug-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.debug-panel button {
+    padding: 5px 6px;
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+}
+
+.debug-panel button.active {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+}
+
+.debug-help {
+    color: var(--dim);
+    font-size: 0.66rem;
+    line-height: 1.5;
+}
+
 /* --- small screens ------------------------------------------------------ */
 
 @media (max-width: 480px) {

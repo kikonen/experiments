@@ -237,3 +237,18 @@ One owner per file.
   crossing-harness shots (tmp/round8-skirt-*.jpg) for the skirts.
   Docs: docs/two-levels.md round-8 section.
 
+- 2026-12-29 — Round-9 batch (debug camera): F3 free-fly inspection tools
+  for the "something odd with the bridge" hunt. New src/debug/: pure
+  flycam math (yaw 0 = -Z, pitch clamped +/-1.48 rad so lookAt never
+  degenerates), presets derived from the elev grid (deck bbox ->
+  crossing / deck ends / top / under deck / both ramp mouths — track
+  edits move them), a DOM panel (right-centre; the HUD owns the corners)
+  and an input orchestrator (drag look, WASD + Q/E, Shift boost).
+  game.js freezes the substep loop while active (frozen time is dropped,
+  not banked) and overrides the chase camera + fog in render(); Esc
+  hides the panel behind the pause overlay, quit disarms. Seam ?debug=1
+  exposes window.__speedwayDebug. Tests +15: 176/176 (flycam
+  conventions/clamps/lookAt round-trips, deck bbox, preset sanity).
+  Proof: smoke-headless green; tmp/dbg-shots.mjs (gitignored) proves
+  seam + freeze + F3 toggle + every preset, shots tmp/dbg-*.jpg.
+  Docs: docs/debug-camera.md.

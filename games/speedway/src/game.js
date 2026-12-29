@@ -13,6 +13,7 @@ import { createRace } from './race/race.js';
 import { createHud } from './race/hud.js';
 import { createMusic } from './audio/music.js';
 import { createSfx } from './audio/sfx.js';
+import { createDebugTools } from './debug/tools.js';
 
 const SUB = 1 / 120;      // physics substep
 const MAX_FRAME = 0.05;   // frame dt clamp
@@ -88,6 +89,20 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let autoLogId = 0;
     const look = new THREE.Vector3();
     const camPos = new THREE.Vector3();
+
+    // Debug camera (F3): free-fly inspection tools; the sim freezes
+    // while they are active.
+    const debug = createDebugTools({
+        canvas,
+        getTrack: () => track,
+        getRunning: () => running,
+        onActiveChange: (on) => {
+            if (on && sfx) {
+                sfx.engineOff();
+                sfx.skid(0);
+            }
+        },
+    });
 
     function resize() {
         const host = canvas.parentElement || canvas;
@@ -250,6 +265,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         // Test seam: ?autotest=1 logs race state for headless smoke runs.
         if (Q.has('autotest')) {
             startAutoLog();
+        }
+
+        // Test seam: ?debug=1 opens the debug camera with the race.
+        if (Q.has('debug') && debug.enable()) {
+            window.__speedwayDebug = debug;
+            logEvent('debug');
         }
 
         if (!running) {
@@ -732,6 +753,13 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             scene.fog.near = height * 3.4;
             scene.fog.far = height * 7.6;
         }
+        if (debug.active) {
+            // The debug cam replaces the chase band; wide fog keeps the
+            // high presets from clipping into the fog wall.
+            debug.applyTo(camera, look);
+            scene.fog.near = 300;
+            scene.fog.far = 1500;
+        }
         renderer.render(scene, camera);
     }
 
@@ -739,11 +767,16 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (!running) return;
         const dt = Math.min((now - last) / 1000, MAX_FRAME);
         last = now;
-        acc += dt;
-        let guard = 0;
-        while (acc >= SUB && guard++ < 12) {
-            step(SUB);
-            acc -= SUB;
+        if (debug.active) {
+            acc = 0;              // frozen sim time is dropped, not banked
+            debug.update(dt);
+        } else {
+            acc += dt;
+            let guard = 0;
+            while (acc >= SUB && guard++ < 12) {
+                step(SUB);
+                acc -= SUB;
+            }
         }
         if (goTimer > 0) {
             goTimer -= dt;
@@ -759,6 +792,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         running = false;
         cancelAnimationFrame(raf);
         clearInterval(autoLogId);
+        debug.disable();
         if (music) music.stop();
         if (sfx) {
             sfx.engineOff();
@@ -772,6 +806,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (!running) return;
         running = false;
         cancelAnimationFrame(raf);
+        debug.setVisible(false);   // panel yields to the pause overlay
         if (sfx) {
             sfx.engineOff();
             sfx.skid(0);
@@ -781,6 +816,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     function resume() {
         if (running || !cars.length) return;
         running = true;
+        debug.setVisible(debug.active);
         last = performance.now();
         acc = 0;
         raf = requestAnimationFrame(frame);
@@ -790,6 +826,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         stop();
         window.removeEventListener('resize', resize);
         if (controls) controls.dispose();
+        debug.dispose();
         if (trackBuilt) trackBuilt.dispose();
         clearRace();
         renderer.dispose();
