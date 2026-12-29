@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {
     TILE, TILE_DEFS, createTileTextures, surfaceMaskAt, createSurfaceTextures,
 } from './tiles.js';
-import { elevAt, surfacesAt, cellTilt, LEVEL_JOIN } from './tilemap.js';
+import { elevAt, surfacesAt, cellTilt, underLevels, LEVEL_JOIN }
+    from './tilemap.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
@@ -355,6 +356,13 @@ export function buildTrack(track) {
                     const drop = e - en;
                     if (drop < SKIRT_MIN) return;
                     if (drop < LEVEL_JOIN && driveable(c, r)) return;
+                    // an under level continuing into a driveable
+                    // neighbour is a corridor: the car drives through
+                    const under = underLevels(track, col, row);
+                    if (under.length && driveable(c, r) && under.some(
+                            (uh) => Math.abs(en - uh) < LEVEL_JOIN)) {
+                        return;
+                    }
                     skirts.push({
                         x, z, y: (e + en) / 2, drop: drop + 0.1, yaw,
                     });

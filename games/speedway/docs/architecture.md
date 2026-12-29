@@ -82,6 +82,7 @@ rideHeight(track, wx, wz, h) -> number
 // draws flat ground there), a ramp cell glides via surfaceNearest
 cellTilt(track, col, row) -> { sz, sx, y } | null  // ramp quad tilt
 LEVEL_JOIN = 4  // a same-surface step >= this is another level, not a ramp
+underLevels(track, col, row) -> number[]  // levels marked beneath a cell
 ```
 
 ### `track/tiles.js` (W2)

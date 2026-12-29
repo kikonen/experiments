@@ -252,3 +252,9 @@ One owner per file.
   Proof: smoke-headless green; tmp/dbg-shots.mjs (gitignored) proves
   seam + freeze + F3 toggle + every preset, shots tmp/dbg-*.jpg.
   Docs: docs/debug-camera.md.
+  Bonus find while verifying: the east-west road's underpass was sealed
+  by the west/east face skirts (rows 21-25 and 28-29 covered the
+  driveable rows 26-27) — cars drove through a visible wall. tilemap
+  now exports underLevels(); build() leaves a face open when an under
+  level continues into a driveable neighbour. deck-render.test.js:
+  22 skirts, mouths open. Suite stays 176/176.
