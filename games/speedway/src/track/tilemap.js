@@ -244,6 +244,16 @@ export function cellLevels(track, wx, wz) {
     return list;
 }
 
+// The lower levels marked beneath one cell (a road under a deck), flat.
+export function underLevels(track, col, row) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return [];
+    }
+    const list = track.underIndex
+        && track.underIndex.get(cellIndex(track, col, row));
+    return list || [];
+}
+
 // The height a body rides. The render draws flat ground at each cell's own
 // level and tilts only ramp cells, so a body rides flat everywhere else:
 // interpolating across a cliff the renderer does not draw would lift a car

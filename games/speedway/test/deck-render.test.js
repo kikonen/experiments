@@ -187,7 +187,8 @@ test('the plain grass shoulder lifts to its cell elevation', () => {
 // Embankment skirts: vertical faces on the elevated cells' down-steps, so
 // the deck reads as solid ground and the wall the physics refuses is the
 // wall you can see. A step smaller than a level change with a driveable
-// surface on both sides is a ramp mouth and stays open.
+// surface on both sides is a ramp mouth and stays open; an under level
+// continuing into a driveable neighbour is a corridor and stays open.
 const CLIFF_COLOR = 0x6e6e76;
 
 function cliffInstances() {
@@ -202,16 +203,24 @@ function cliffInstances() {
     return out;
 }
 
-test('embankment skirts close the deck faces, ramp mouths stay open', () => {
+test('embankment skirts close the deck faces, mouths + underpass open', () => {
     const skirts = cliffInstances();
-    assert.equal(skirts.length, 26);
+    assert.equal(skirts.length, 22);
     const has = (x, y, z, sy) => skirts.some((s) =>
         Math.abs(s.x - x) < 1e-9 && Math.abs(s.y - y) < 1e-9
         && Math.abs(s.z - z) < 1e-9 && Math.abs(s.sy - sy) < 1e-9);
-    // West and east faces of the plateau, rows 21-29.
-    for (const r of [21, 22, 23, 24, 25, 26, 27, 28, 29]) {
+    // West and east faces of the plateau, rows 21-25 and 28-29.
+    for (const r of [21, 22, 23, 24, 25, 28, 29]) {
         assert.ok(has(23 * TS, 3, (r + 0.5) * TS, 6.1), `west (${23},${r})`);
         assert.ok(has(25 * TS, 3, (r + 0.5) * TS, 6.1), `east (${24},${r})`);
+    }
+    // The underpass: rows 26-27 of both faces stay open — the ground
+    // road drives beneath the deck there.
+    for (const r of [26, 27]) {
+        assert.ok(!skirts.some((s) => s.x === 23 * TS
+            && s.z === (r + 0.5) * TS), `west underpass (${r}) open`);
+        assert.ok(!skirts.some((s) => s.x === 25 * TS
+            && s.z === (r + 0.5) * TS), `east underpass (${r}) open`);
     }
     // The 2 m and 4 m ramp steps down to the ground approaches.
     assert.ok(has(23 * TS, 1, 19.5 * TS, 2.1), 'west ramp (23,19)');
