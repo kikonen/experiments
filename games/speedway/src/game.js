@@ -14,6 +14,7 @@ import { createHud } from './race/hud.js';
 import { createMusic } from './audio/music.js';
 import { createSfx } from './audio/sfx.js';
 import { createDebugTools } from './debug/tools.js';
+import { createSkyTexture } from './sky.js';
 
 const SUB = 1 / 120;      // physics substep
 const MAX_FRAME = 0.05;   // frame dt clamp
@@ -37,8 +38,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x101418);
-    scene.fog = new THREE.Fog(0x101418, 150, 340);
+    scene.background = createSkyTexture();
+    scene.fog = new THREE.Fog(0xcfe5f2, 150, 340);
 
     const camera = new THREE.PerspectiveCamera(
         CONFIG.camera.fov, 1, 0.1, 1200);
