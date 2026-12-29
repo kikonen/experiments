@@ -7,7 +7,7 @@ import { register } from 'node:module';
 // reach tiles.js -> bare 'three'; register the stub hook BEFORE imports.
 register('./three-stub-hook.mjs', import.meta.url);
 const { loadTrack, elevAt, solidAt, solidPropAt, gripAt, surfacesAt,
-    surfaceNearest } = await import('../src/track/tilemap.js');
+    rideHeight, LEVEL_JOIN } = await import('../src/track/tilemap.js');
 const { surfaceMaskAt, roadMaskAt, TILE } =
     await import('../src/track/tiles.js');
 const { createPath } = await import('../src/track/path.js');
@@ -31,8 +31,9 @@ test('track2 loads as Overpass Eight with an elev layer', () => {
     assert.equal(track2.cols * track2.rows, 1728);
     assert.equal(json2.elev.length, 1728);
     assert.ok(track2.elev, 'loaded track carries the elev layer');
-    assert.equal(track2.checkpoints.length, 28);
+    assert.equal(track2.checkpoints.length, 29);
     assert.equal(track2.checkpoints.filter((c) => c.h === 6).length, 4);
+    assert.equal(track2.checkpoints.filter((c) => c.h === 3).length, 1);
 });
 
 test('loadTrack validates the elev layer', () => {
@@ -182,7 +183,8 @@ test('track2 flags: two per checkpoint, deck flags stand on the deck', () => {
             onDeck++;
         }
     }
-    assert.equal(onDeck, 8, 'the 4 deck checkpoints get 2 deck flags each');
+    assert.equal(onDeck, 10,
+        'the 5 elevated checkpoints get 2 deck flags each');
 });
 
 test('every track2 checkpoint is capturable at its own layer', () => {
@@ -323,9 +325,15 @@ test('race: plan-view overlap with the wrong layer does not capture', () => {
 
 // ------------------------------------------------------- full AI lap -------
 
-// The substep game.js runs around the physics: sync the ridden level.
+// The substep game.js runs around the physics: sync the ridden level, then
+// refuse cells that offer no level within LEVEL_JOIN — a deck side or a
+// drop is a wall, not somewhere a body at its level can stand.
 function syncH(track, v) {
-    v.h = surfaceNearest(track, v.x, v.z, v.h);
+    v.h = rideHeight(track, v.x, v.z, v.h);
+}
+
+function levelOK(track, x, z, h) {
+    return Math.abs(rideHeight(track, x, z, h) - h) < LEVEL_JOIN;
 }
 
 test('AI completes 3 full laps on track2 through the h-gated race', () => {
@@ -341,13 +349,15 @@ test('AI completes 3 full laps on track2 through the h-gated race', () => {
     for (let i = 0; i < steps; i++) {
         const px = v.x;
         const pz = v.z;
+        const ph = v.h;
         const ctrl = driver.ctrlFor(v, DT, []);
         stepVehicle(v, ctrl, DT, 1);
-        if (solidAt(track2, v.x, v.z) || solidPropAt(track2, v.x, v.z)) {
+        syncH(track2, v);
+        if (solidAt(track2, v.x, v.z) || solidPropAt(track2, v.x, v.z)
+                || !levelOK(track2, v.x, v.z, ph)) {
             v.x = px;
             v.z = pz;
         }
-        syncH(track2, v);
         if (v.h === 0 && elevAt(track2, v.x, v.z) >= 5.9) underDeck++;
         race.update(DT);
         assert.ok(Number.isFinite(v.x) && Number.isFinite(v.z),
@@ -416,6 +426,21 @@ test('track2 marks the ground road under the deck crossing', () => {
             assert.deepEqual(surfacesAt(track2, wx, wz), [6, 0], 'two levels');
         }
     }
+});
+
+test('rideHeight keeps a ground car beside the deck at ground level', () => {
+    // Cell (22, 20) is one column west of the deck with no under mark:
+    // the bilinear topmost already climbs towards the deck, but the cell
+    // is flat ground — the render draws it flat, so the car rides it flat.
+    const wx = 22.9 * TS;
+    const wz = 20.5 * TS;
+    assert.ok(elevAt(track2, wx, wz) > 0.5,
+        'the topmost bleeds beside the deck');
+    assert.equal(rideHeight(track2, wx, wz, 0), 0, 'no invisible-slope lift');
+    // The flat deck plateau is a wall for a car one level below: it offers
+    // no level within LEVEL_JOIN, which is what the collide gate refuses.
+    assert.equal(rideHeight(track2, 23.5 * TS, 25.5 * TS, 0), 6,
+        'the deck side offers no level near 0');
 });
 
 test('a car driven west along the ground road stays under the deck', () => {

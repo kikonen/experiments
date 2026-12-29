@@ -183,3 +183,50 @@ test('the plain grass shoulder lifts to its cell elevation', () => {
         && Math.abs(el[13] - 3) > 1e-9);
     assert.equal(flat.length, 0, 'all other grass stays at y = 0');
 });
+
+// Embankment skirts: vertical faces on the elevated cells' down-steps, so
+// the deck reads as solid ground and the wall the physics refuses is the
+// wall you can see. A step smaller than a level change with a driveable
+// surface on both sides is a ramp mouth and stays open.
+const CLIFF_COLOR = 0x6e6e76;
+
+function cliffInstances() {
+    const out = [];
+    built.group.traverse((o) => {
+        if (!o.isInstancedMesh || !o.material) return;
+        if (o.material.color !== CLIFF_COLOR) return;
+        for (const el of o.matrices.filter(Boolean)) {
+            out.push({ x: el[12], y: el[13], z: el[14], sy: el[5] });
+        }
+    });
+    return out;
+}
+
+test('embankment skirts close the deck faces, ramp mouths stay open', () => {
+    const skirts = cliffInstances();
+    assert.equal(skirts.length, 26);
+    const has = (x, y, z, sy) => skirts.some((s) =>
+        Math.abs(s.x - x) < 1e-9 && Math.abs(s.y - y) < 1e-9
+        && Math.abs(s.z - z) < 1e-9 && Math.abs(s.sy - sy) < 1e-9);
+    // West and east faces of the plateau, rows 21-29.
+    for (const r of [21, 22, 23, 24, 25, 26, 27, 28, 29]) {
+        assert.ok(has(23 * TS, 3, (r + 0.5) * TS, 6.1), `west (${23},${r})`);
+        assert.ok(has(25 * TS, 3, (r + 0.5) * TS, 6.1), `east (${24},${r})`);
+    }
+    // The 2 m and 4 m ramp steps down to the ground approaches.
+    assert.ok(has(23 * TS, 1, 19.5 * TS, 2.1), 'west ramp (23,19)');
+    assert.ok(has(25 * TS, 1, 19.5 * TS, 2.1), 'east ramp (24,19)');
+    assert.ok(has(23 * TS, 2, 20.5 * TS, 4.1), 'west ramp (23,20)');
+    assert.ok(has(25 * TS, 2, 20.5 * TS, 4.1), 'east ramp (24,20)');
+    // The south end: the ramp cell and the raised shoulder skirt their
+    // ground drops; the shoulder's own faces close too.
+    assert.ok(has(23.5 * TS, 1.5, 31 * TS, 3.1), 'south of (23,30)');
+    assert.ok(has(24.5 * TS, 4.5, 30 * TS, 3.1), 'south of (24,29)');
+    assert.ok(has(25 * TS, 1.5, 30.5 * TS, 3.1), 'east of shoulder (24,30)');
+    assert.ok(has(24.5 * TS, 1.5, 31 * TS, 3.1), 'south of (24,30)');
+    // Open mouths: no skirt across the north ramp entrances, and the west
+    // mouth of (23,30) stays open to the ground road.
+    assert.ok(!skirts.some((s) => s.z === 19 * TS), 'north mouths open');
+    assert.ok(!skirts.some((s) => s.x === 23 * TS && s.z === 30.5 * TS),
+        'west mouth of (23,30) open');
+});

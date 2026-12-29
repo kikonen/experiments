@@ -236,6 +236,11 @@ export { Group, Object3D, Mesh, BufferGeometry, Geometry, BufferAttribute,
 export { Vec3 as Vector3 };
 export const NormalBlending = 1;
 export const AdditiveBlending = 2;
+// Material side constants (values mirror three.js) — build.js's embankment
+// skirts render double-sided so the face reads from either side of the deck.
+export const FrontSide = 0;
+export const BackSide = 1;
+export const DoubleSide = 2;
 export const SRGBColorSpace = 'srgb';
 // Texture setup constants used by track/tiles.js (values mirror three.js).
 export const RepeatWrapping = 1000;

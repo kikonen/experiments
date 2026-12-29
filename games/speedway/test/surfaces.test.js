@@ -5,7 +5,8 @@ import { register } from 'node:module';
 // tilemap.js pulls the tile defs through tiles.js, which imports three —
 // register the stub hook BEFORE the dynamic imports below.
 register('./three-stub-hook.mjs', import.meta.url);
-const { loadTrack, elevAt, surfacesAt, surfaceNearest } =
+const { loadTrack, elevAt, surfacesAt, surfaceNearest, rideHeight,
+    cellTilt } =
     await import('../src/track/tilemap.js');
 
 const TS = 8;
@@ -136,5 +137,38 @@ test('points outside the grid fall back to the topmost surface', () => {
         assert.equal(list.length, 1, 'no lower level out of bounds');
         assert.equal(list[0], elevAt(track, wx, wz));
         assert.equal(surfaceNearest(track, wx, wz, 6), list[0]);
+        assert.equal(rideHeight(track, wx, wz, 6), list[0]);
     }
+});
+
+test('rideHeight keeps a car beside the deck off the invisible slope', () => {
+    // Cell (2, 2) carries no under mark: the deck one column over bleeds
+    // into its bilinear, but the cell itself is flat ground. The nearest
+    // sync rode that invisible slope; the flat cell level does not.
+    const wx = 2.9 * TS;
+    const wz = 2.5 * TS;
+    assert.ok(elevAt(track, wx, wz) > 1, 'the topmost bleeds beside the deck');
+    assert.equal(surfaceNearest(track, wx, wz, 0), elevAt(track, wx, wz),
+        'the nearest sync rides the bleed');
+    assert.equal(rideHeight(track, wx, wz, 0), 0, 'a ground car stays down');
+    assert.equal(rideHeight(track, wx, wz, null), 0, 'first ride reads flat');
+    assert.equal(cellTilt(track, 2, 2), null,
+        'the cell beside the deck is not a ramp');
+});
+
+test('rideHeight glides on ramp cells like the nearest sync', () => {
+    const [wx, wz] = at(3, 1);
+    assert.ok(cellTilt(track, 3, 1), 'the ramp cell tilts');
+    assert.equal(rideHeight(track, wx, wz, 0), 2, 'glides up the ramp');
+    assert.equal(rideHeight(track, wx, wz, 4), 2, 'stays on the ramp');
+});
+
+test('rideHeight keeps the marked corridor and the deck level', () => {
+    const cx = 2.9 * TS;
+    const cz = 3.5 * TS;
+    assert.equal(cellTilt(track, 2, 3), null, 'the corridor cell is flat');
+    assert.equal(rideHeight(track, cx, cz, 0), 0, 'ground stays ground');
+    assert.equal(rideHeight(track, cx, cz, null), 0, 'first ride reads flat');
+    const [dx, dz] = at(3, 3);
+    assert.equal(rideHeight(track, dx, dz, 6), 6, 'the deck stays deck');
 });

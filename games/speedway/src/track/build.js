@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import {
-    TILE, createTileTextures, surfaceMaskAt, createSurfaceTextures,
+    TILE, TILE_DEFS, createTileTextures, surfaceMaskAt, createSurfaceTextures,
 } from './tiles.js';
-import { elevAt, surfacesAt } from './tilemap.js';
+import { elevAt, surfacesAt, cellTilt, LEVEL_JOIN } from './tilemap.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
@@ -14,6 +14,10 @@ const TILE_COLOR = { 5: 0x74747c };
 const SUN = { x: 60, y: 120, z: 40 };
 const SHADOW_Y = 0.05;
 const SHADOW_OPACITY = 0.35;
+// Embankment skirts: a step down of at least this much gets a visible
+// vertical face, so no elevated cell hovers over the ground beneath it.
+const SKIRT_MIN = 0.5;
+const CLIFF_COLOR = 0x6e6e76;
 
 function hash01(x, z) {
     const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -60,32 +64,12 @@ export function buildTrack(track) {
     const cells = {};
     const maskedCells = {};
     const rampCells = {};
-    const MASKED = [TILE.ROAD, TILE.DIRT, TILE.WATER];
+    // Ground types the render lays as seam-faded quads; tiledefs owns it.
+    const MASKED = Object.entries(TILE_DEFS)
+        .filter(([, d]) => d.surface).map(([id]) => Number(id));
 
-    // Same-surface neighbour height; a different surface keeps this cell's
-    // own height at the shared edge (no ribbon dips into the grass).
-    function nbE(id, col, row, e) {
-        if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return e;
-        if (track.tiles[row * track.cols + col] !== id) return e;
-        const ne = cellE(col, row);
-        // Same-id neighbour >= 4 m off is another level (deck over trunk).
-        return Math.abs(ne - e) >= 4 ? e : ne;
-    }
-
-    // Ramp cell: elevated, with same-surface neighbour heights differing
-    // across it. The quad spans the cell with edge heights = midpoints to
-    // the neighbours, so the ribbon stays continuous and matches elevAt.
-    function rampTilt(id, col, row, e) {
-        if (e <= 0) return null;
-        const hN = nbE(id, col, row - 1, e);
-        const hS = nbE(id, col, row + 1, e);
-        const hW = nbE(id, col - 1, row, e);
-        const hE = nbE(id, col + 1, row, e);
-        const sz = (hS - hN) / (2 * ts);
-        const sx = (hE - hW) / (2 * ts);
-        if (Math.abs(sz) < 0.01 && Math.abs(sx) < 0.01) return null;
-        return { sz, sx, y: e + (hN + hS + hW + hE - 4 * e) / 4 };
-    }
+    // Ramp cells come from tilemap.cellTilt, so the render tilt and the
+    // physics ride height cannot disagree about where a ramp is.
 
     for (let row = 0; row < track.rows; row++) {
         for (let col = 0; col < track.cols; col++) {
@@ -95,7 +79,7 @@ export function buildTrack(track) {
                 e: cellE(col, row),
             };
             if (MASKED.includes(id)) {
-                const ramp = rampTilt(id, col, row, cell.e);
+                const ramp = cellTilt(track, col, row);
                 if (ramp) {
                     // Ramp quads keep the pure-id mask: their N/S edges join
                     // other ramp/deck cells and must not grow grass fades.
@@ -343,8 +327,61 @@ export function buildTrack(track) {
         group.add(mesh);
     }
 
+    // Vertical skirts on the elevated cells' down-steps: the deck and its
+    // ramps read as solid embankments instead of slabs hovering over the
+    // ground, and the wall the physics refuses is the wall you can see.
+    // Ramp mouths stay open — a step smaller than a level change with a
+    // driveable surface on both sides is a slope the car crosses, not a face.
+    function buildCliffs() {
+        if (!elev) return;
+        const skirts = [];
+        const driveable = (c, r) => {
+            if (c < 0 || r < 0 || c >= track.cols || r >= track.rows) {
+                return false;
+            }
+            const d = TILE_DEFS[track.tiles[r * track.cols + c]];
+            return d.surface === true && d.solid !== true;
+        };
+        for (let row = 0; row < track.rows; row++) {
+            for (let col = 0; col < track.cols; col++) {
+                const e = cellE(col, row);
+                if (e <= SKIRT_MIN) continue;
+                const cx = (col + 0.5) * ts;
+                const cz = (row + 0.5) * ts;
+                const edge = (c, r, x, z, yaw) => {
+                    if (c < 0 || r < 0 || c >= track.cols
+                            || r >= track.rows) return;
+                    const en = cellE(c, r);
+                    const drop = e - en;
+                    if (drop < SKIRT_MIN) return;
+                    if (drop < LEVEL_JOIN && driveable(c, r)) return;
+                    skirts.push({
+                        x, z, y: (e + en) / 2, drop: drop + 0.1, yaw,
+                    });
+                };
+                edge(col, row - 1, cx, row * ts, Math.PI);
+                edge(col, row + 1, cx, (row + 1) * ts, 0);
+                edge(col - 1, row, col * ts, cz, -Math.PI / 2);
+                edge(col + 1, row, (col + 1) * ts, cz, Math.PI / 2);
+            }
+        }
+        if (!skirts.length) return;
+        const geo = new THREE.PlaneGeometry(ts, 1);
+        const mat = new THREE.MeshLambertMaterial({
+            color: CLIFF_COLOR, side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.InstancedMesh(geo, mat, skirts.length);
+        instanceGrid(mesh, dummy, skirts, 0, (d, p) => {
+            d.position.set(p.x, p.y, p.z);
+            d.rotation.set(0, p.yaw, 0);
+            d.scale.set(1, p.drop, 1);
+        });
+        group.add(mesh);
+    }
+
     buildChevrons();
     buildUnderQuads();
+    buildCliffs();
     buildRails();
     buildShadow();
 
