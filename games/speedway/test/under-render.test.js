@@ -29,7 +29,7 @@ globalThis.document = {
 };
 
 register('./three-stub-hook.mjs', import.meta.url);
-const { loadTrack, surfacesAt, surfaceNearest } =
+const { loadTrack, surfacesAt, surfaceNearest, blockKind } =
     await import('../src/track/tilemap.js');
 const { TILE, surfaceMaskAt } = await import('../src/track/tiles.js');
 const { buildTrack } = await import('../src/track/build.js');
@@ -39,7 +39,6 @@ const json = JSON.parse(readFileSync(
 const track = loadTrack(json);
 const TS = track.tileSize;
 const GROUND_Y = 0.02;
-const DECK_Y = 6.02;
 // The four crossing cells carry deck (6) AND ground (0); cols 22/25 flank
 // them and are marked only so the bilinear topmost bleed keeps a ground car
 // grounded before the crossing.
@@ -95,6 +94,10 @@ function roadInstances() {
     });
     return out;
 }
+const topMeshes = [];
+built.group.traverse((o) => {
+    if (o.name && o.name.startsWith('block-top-')) topMeshes.push(o);
+});
 const instances = roadInstances();
 const cellsAt = (y) => {
     const m = new Map();
@@ -106,14 +109,20 @@ const cellsAt = (y) => {
     return m;
 };
 const groundCells = cellsAt(GROUND_Y);
-const deckCells = cellsAt(DECK_Y);
 
-test('an under-quad renders at ground level in all four crossing cells', () => {
+test('the crossing cells keep a ground quad under a tunnel block above', () => {
     for (const [c, r] of UNDER_CELLS) {
         assert.equal(groundCells.get(key(c, r)), 1,
             `one ground quad under the deck at (${c},${r})`);
-        assert.equal(deckCells.get(key(c, r)), 1,
-            `deck quad intact above (${c},${r})`);
+        assert.equal(blockKind(track, c, r), 'tunnel',
+            `(${c},${r}) is a tunnel block`);
+        const top = topMeshes.find((m) => m.userData.col === c
+            && m.userData.row === r);
+        assert.ok(top, `deck block above (${c},${r})`);
+        const p = top.geometry.attributes.position.array;
+        for (let i = 1; i < p.length; i += 3) {
+            assert.equal(p[i], 6, `deck block top (${c},${r})`);
+        }
     }
 });
 
@@ -126,10 +135,18 @@ test('flank cells 22/25 get no duplicate quad under the mark', () => {
     }
 });
 
-test('the deck quads still render above the crossing', () => {
-    assert.equal(instances.length,
-        json.tiles.filter((v) => v === TILE.ROAD).length + 4,
-        'road cells plus exactly four under-quads');
+test('the road instances are the ground ribbon plus the four floors', () => {
+    // The deck cells are block tops now, not instanced quads: ground road
+    // cells minus the road cells the blocks own, plus the corridor floors.
+    const roadCells = json.tiles.filter((v) => v === TILE.ROAD).length;
+    let roadBlocks = 0;
+    for (let r = 0; r < track.rows; r++) {
+        for (let c = 0; c < track.cols; c++) {
+            if (track.tiles[r * track.cols + c] === TILE.ROAD
+                    && blockKind(track, c, r)) roadBlocks++;
+        }
+    }
+    assert.equal(instances.length, roadCells - roadBlocks + UNDER_CELLS.length);
 });
 
 // --- masks ------------------------------------------------------------------

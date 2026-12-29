@@ -187,9 +187,13 @@ class BufferAttribute {
 class BufferGeometry {
     constructor() {
         this.attributes = {};
+        this.index = null;
     }
     setAttribute(name, attr) {
         this.attributes[name] = attr;
+    }
+    setIndex(idx) {
+        this.index = idx;
     }
     dispose() { }
 }

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import {
     TILE, TILE_DEFS, createTileTextures, surfaceMaskAt, createSurfaceTextures,
 } from './tiles.js';
-import { elevAt, surfacesAt, cellTilt, underLevels, LEVEL_JOIN }
-    from './tilemap.js';
+import { elevAt, surfacesAt, blockKind, cornerHeights, rampAxis,
+    CORRIDOR_H } from './tilemap.js';
+import { buildTrackBlocks } from './blocks.js';
 import { buildScenery } from './props.js';
 
 // Per-type render height; tiny offsets keep neighbouring tile planes from
@@ -15,9 +16,8 @@ const TILE_COLOR = { 5: 0x74747c };
 const SUN = { x: 60, y: 120, z: 40 };
 const SHADOW_Y = 0.05;
 const SHADOW_OPACITY = 0.35;
-// Embankment skirts: a step down of at least this much gets a visible
-// vertical face, so no elevated cell hovers over the ground beneath it.
-const SKIRT_MIN = 0.5;
+// One colour for every block side face (docs/block-tiles.md): the elevated
+// track reads as a single solid embankment.
 const CLIFF_COLOR = 0x6e6e76;
 
 function hash01(x, z) {
@@ -64,34 +64,22 @@ export function buildTrack(track) {
     // One InstancedMesh per ground tile type (rock uses boxes, rest planes).
     const cells = {};
     const maskedCells = {};
-    const rampCells = {};
     // Ground types the render lays as seam-faded quads; tiledefs owns it.
     const MASKED = Object.entries(TILE_DEFS)
         .filter(([, d]) => d.surface).map(([id]) => Number(id));
 
-    // Ramp cells come from tilemap.cellTilt, so the render tilt and the
-    // physics ride height cannot disagree about where a ramp is.
-
     for (let row = 0; row < track.rows; row++) {
         for (let col = 0; col < track.cols; col++) {
+            // Round-10 block model: every elevated cell is a closed block
+            // (box/wedge/tunnel) that buildBlocks draws; only plain ground
+            // cells reach the quad buckets below.
+            if (blockKind(track, col, row)) continue;
             const id = track.tiles[row * track.cols + col];
             const cell = {
                 x: (col + 0.5) * ts, z: (row + 0.5) * ts,
                 e: cellE(col, row),
             };
             if (MASKED.includes(id)) {
-                const ramp = cellTilt(track, col, row);
-                if (ramp) {
-                    // Ramp quads keep the pure-id mask: their N/S edges join
-                    // other ramp/deck cells and must not grow grass fades.
-                    const mask = surfaceMaskAt(
-                        track.tiles, track.cols, track.rows, col, row, id);
-                    const buckets = rampCells[id] || (rampCells[id] = {});
-                    (buckets[mask] = buckets[mask] || []).push({
-                        x: cell.x, z: cell.z, e: cell.e, ...ramp,
-                    });
-                    continue;
-                }
                 const mask = surfaceMaskAt(
                     track.tiles, track.cols, track.rows, col, row, id, elev,
                     track.underIndex);
@@ -118,7 +106,8 @@ export function buildTrack(track) {
             geo.rotateX(-Math.PI / 2);
             const mat = new THREE.MeshLambertMaterial({ map: textures[id] });
             const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
-            // Plain ground lifts with its cell height (deck-side shoulders).
+            // Blocks own every elevated cell now; the lift stays a no-op
+            // safeguard for plain ground.
             instanceGrid(mesh, dummy, pts, 0, (d, p) => {
                 d.position.y = TILE_Y[id] + p.e;
             });
@@ -128,8 +117,8 @@ export function buildTrack(track) {
 
     // Masked surfaces split into per-mask buckets: one InstancedMesh per
     // neighbour configuration so the seam fades and corners round, not
-    // jagged. Instances lift by their cell elevation (deck plateaus ride
-    // at h); water keeps its lower offset, opaque (no bed below it).
+    // jagged. Plain ground only (the blocks own the elevated cells); water
+    // keeps its lower offset, opaque (no bed below it).
     for (const key of Object.keys(maskedCells)) {
         const id = Number(key);
         const texs = surfTexs(id);
@@ -147,21 +136,57 @@ export function buildTrack(track) {
         }
     }
 
-    // Ramp cells: tilted quads (per-instance rotation, one mesh per
-    // mask bucket) plus yellow chevron arms pointing uphill.
-    for (const key of Object.keys(rampCells)) {
-        const id = Number(key);
-        const texs = surfTexs(id);
-        for (const mkey of Object.keys(rampCells[id])) {
-            const pts = rampCells[id][mkey];
-            const geo = new THREE.PlaneGeometry(ts, ts);
-            geo.rotateX(-Math.PI / 2);
-            const mat = new THREE.MeshLambertMaterial({ map: texs[Number(mkey)] });
-            const mesh = new THREE.InstancedMesh(geo, mat, pts.length);
-            instanceGrid(mesh, dummy, pts, 0, (d, p) => {
-                d.position.y = p.y + TILE_Y[id];
-                d.rotation.set(-Math.atan(p.sz), 0, Math.atan(p.sx));
-            });
+    // Round-10 blocks (docs/block-tiles.md): one merged side mesh carrying
+    // every vertical/underside face + one textured top mesh per elevated
+    // cell. The generator is pure; this is where its groups become three
+    // objects. Tops get no TILE_Y: the block sides reach the corner heights
+    // exactly, and an offset top would open a slit under its edges.
+    function buildBlocks() {
+        const groups = buildTrackBlocks(track, {
+            cornerHeights, rampAxis, blockKind, CORRIDOR_H,
+        });
+        for (const g of groups) {
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position',
+                new THREE.BufferAttribute(new Float32Array(g.positions), 3));
+            geo.setAttribute('normal',
+                new THREE.BufferAttribute(new Float32Array(g.normals), 3));
+            if (g.material === 'side') {
+                geo.setIndex(g.indices);
+                const mesh = new THREE.Mesh(geo,
+                    new THREE.MeshLambertMaterial({ color: CLIFF_COLOR }));
+                mesh.name = 'block-sides';
+                group.add(mesh);
+                continue;
+            }
+            // Ramp tops keep the pure-id mask (their N/S edges join other
+            // ramp/deck cells and must not grow grass fades); flat block
+            // tops use the level-aware mask, like the deck quads they
+            // replace. Non-surface ids (the raised grass shoulder) use the
+            // plain tile texture.
+            const id = track.tiles[g.row * track.cols + g.col];
+            const wedge = blockKind(track, g.col, g.row) === 'wedge';
+            const tex = MASKED.includes(id)
+                ? surfTexs(id)[surfaceMaskAt(track.tiles, track.cols,
+                    track.rows, g.col, g.row, id,
+                    wedge ? undefined : elev,
+                    wedge ? undefined : track.underIndex)]
+                : textures[id];
+            // The generator's uv v-axis runs north->south; flip it so the
+            // masked textures land on the same world edges as the flat
+            // quads they replace (three plane uvs are v south->north).
+            const uvs = new Array(g.uvs.length);
+            for (let i = 0; i < g.uvs.length; i += 2) {
+                uvs[i] = g.uvs[i];
+                uvs[i + 1] = 1 - g.uvs[i + 1];
+            }
+            geo.setAttribute('uv', new THREE.BufferAttribute(
+                new Float32Array(uvs), 2));
+            geo.setIndex(g.indices);
+            const mesh = new THREE.Mesh(geo,
+                new THREE.MeshLambertMaterial({ map: tex }));
+            mesh.name = `block-top-${g.col}-${g.row}`;
+            mesh.userData = { col: g.col, row: g.row };
             group.add(mesh);
         }
     }
@@ -169,7 +194,8 @@ export function buildTrack(track) {
     // Ground-level quads beneath a deck: a marked lower level gets an extra
     // quad only where the topmost sits meaningfully above it, so a marked
     // cell whose topmost already equals the lower height keeps its single
-    // ground quad instead of a duplicate that z-fights.
+    // ground quad instead of a duplicate that z-fights. These are the
+    // tunnel corridor floors - the block model leaves the floor open.
     function buildUnderQuads() {
         if (!track.under) return;
         const buckets = {};
@@ -211,12 +237,29 @@ export function buildTrack(track) {
         }
     }
 
+    // Chevron arms on the wedge tops: two per ramp road cell, lying on the
+    // block's own top plane - gradient and height both come from the same
+    // cornerHeights the mesh carries, so they can no longer slap on.
     function buildChevrons() {
         const list = [];
-        for (const key of Object.keys(rampCells)) {
-            if (Number(key) !== TILE.ROAD) continue;
-            for (const mkey of Object.keys(rampCells[key])) {
-                list.push(...rampCells[key][mkey]);
+        for (let row = 0; row < track.rows; row++) {
+            for (let col = 0; col < track.cols; col++) {
+                if (blockKind(track, col, row) !== 'wedge') continue;
+                if (track.tiles[row * track.cols + col] !== TILE.ROAD) {
+                    continue;
+                }
+                const hs = cornerHeights(track, col, row);
+                const zAxis = rampAxis(track, col, row) === 'ns';
+                // Signed gradient of the top plane along the ramp axis and
+                // its centre height (the average of the four corners).
+                const grad = zAxis
+                    ? ((hs[2] + hs[3]) - (hs[0] + hs[1])) / (2 * ts)
+                    : ((hs[1] + hs[2]) - (hs[0] + hs[3])) / (2 * ts);
+                list.push({
+                    x: (col + 0.5) * ts, z: (row + 0.5) * ts,
+                    y: (hs[0] + hs[1] + hs[2] + hs[3]) / 4,
+                    grad, zAxis,
+                });
             }
         }
         if (!list.length) return;
@@ -225,19 +268,17 @@ export function buildTrack(track) {
         const mesh = new THREE.InstancedMesh(geo, mat, list.length * 2);
         let i = 0;
         for (const p of list) {
-            const zAxis = Math.abs(p.sz) >= Math.abs(p.sx);
-            const u = zAxis ? Math.sign(p.sz) : Math.sign(p.sx);
+            const u = Math.sign(p.grad);
             for (const s of [-1, 1]) {
                 // Two arms meeting at an apex on the uphill side.
                 let yaw;
-                if (zAxis) yaw = u > 0 ? Math.PI - s * 0.5 : s * 0.5;
+                if (p.zAxis) yaw = u > 0 ? Math.PI - s * 0.5 : s * 0.5;
                 else yaw = u > 0 ? -Math.PI / 2 + s * 0.5 : Math.PI / 2 - s * 0.5;
-                const ox = zAxis ? s * 0.72 : -u * 0.12;
-                const oz = zAxis ? -u * 0.12 : s * 0.72;
-                dummy.position.set(p.x + ox, p.y + TILE_Y[TILE.ROAD] + 0.14,
-                    p.z + oz);
-                dummy.rotation.set(zAxis ? -Math.atan(p.sz) : 0, yaw,
-                    zAxis ? 0 : Math.atan(p.sx));
+                const ox = p.zAxis ? s * 0.72 : -u * 0.12;
+                const oz = p.zAxis ? -u * 0.12 : s * 0.72;
+                dummy.position.set(p.x + ox, p.y + 0.14, p.z + oz);
+                dummy.rotation.set(p.zAxis ? -Math.atan(p.grad) : 0, yaw,
+                    p.zAxis ? 0 : Math.atan(p.grad));
                 dummy.scale.set(1, 1, 1);
                 dummy.updateMatrix();
                 mesh.setMatrixAt(i++, dummy.matrix);
@@ -250,7 +291,8 @@ export function buildTrack(track) {
     // Deck edge rails: auto-derived from the elevation boundary — an
     // elevated cell next to a lower cell of a DIFFERENT surface. Rails on
     // same-surface seams would block the ramp mouth or the trunk passing
-    // under the deck, so those stay open. Red/white alternate per segment.
+    // under the deck, so those stay open. Wedge edges are ramp mouths and
+    // stay open too. Red/white alternate per segment.
     function buildRails() {
         if (!elev) return;
         const rails = [];
@@ -258,6 +300,7 @@ export function buildTrack(track) {
             for (let col = 0; col < track.cols; col++) {
                 const e = cellE(col, row);
                 if (e <= 0.01) continue;
+                if (blockKind(track, col, row) === 'wedge') continue;
                 const id = track.tiles[row * track.cols + col];
                 const edge = (c, r) => {
                     if (c < 0 || r < 0 || c >= track.cols || r >= track.rows) {
@@ -328,68 +371,9 @@ export function buildTrack(track) {
         group.add(mesh);
     }
 
-    // Vertical skirts on the elevated cells' down-steps: the deck and its
-    // ramps read as solid embankments instead of slabs hovering over the
-    // ground, and the wall the physics refuses is the wall you can see.
-    // Ramp mouths stay open — a step smaller than a level change with a
-    // driveable surface on both sides is a slope the car crosses, not a face.
-    function buildCliffs() {
-        if (!elev) return;
-        const skirts = [];
-        const driveable = (c, r) => {
-            if (c < 0 || r < 0 || c >= track.cols || r >= track.rows) {
-                return false;
-            }
-            const d = TILE_DEFS[track.tiles[r * track.cols + c]];
-            return d.surface === true && d.solid !== true;
-        };
-        for (let row = 0; row < track.rows; row++) {
-            for (let col = 0; col < track.cols; col++) {
-                const e = cellE(col, row);
-                if (e <= SKIRT_MIN) continue;
-                const cx = (col + 0.5) * ts;
-                const cz = (row + 0.5) * ts;
-                const edge = (c, r, x, z, yaw) => {
-                    if (c < 0 || r < 0 || c >= track.cols
-                            || r >= track.rows) return;
-                    const en = cellE(c, r);
-                    const drop = e - en;
-                    if (drop < SKIRT_MIN) return;
-                    if (drop < LEVEL_JOIN && driveable(c, r)) return;
-                    // an under level continuing into a driveable
-                    // neighbour is a corridor: the car drives through
-                    const under = underLevels(track, col, row);
-                    if (under.length && driveable(c, r) && under.some(
-                            (uh) => Math.abs(en - uh) < LEVEL_JOIN)) {
-                        return;
-                    }
-                    skirts.push({
-                        x, z, y: (e + en) / 2, drop: drop + 0.1, yaw,
-                    });
-                };
-                edge(col, row - 1, cx, row * ts, Math.PI);
-                edge(col, row + 1, cx, (row + 1) * ts, 0);
-                edge(col - 1, row, col * ts, cz, -Math.PI / 2);
-                edge(col + 1, row, (col + 1) * ts, cz, Math.PI / 2);
-            }
-        }
-        if (!skirts.length) return;
-        const geo = new THREE.PlaneGeometry(ts, 1);
-        const mat = new THREE.MeshLambertMaterial({
-            color: CLIFF_COLOR, side: THREE.DoubleSide,
-        });
-        const mesh = new THREE.InstancedMesh(geo, mat, skirts.length);
-        instanceGrid(mesh, dummy, skirts, 0, (d, p) => {
-            d.position.set(p.x, p.y, p.z);
-            d.rotation.set(0, p.yaw, 0);
-            d.scale.set(1, p.drop, 1);
-        });
-        group.add(mesh);
-    }
-
+    buildBlocks();
     buildChevrons();
     buildUnderQuads();
-    buildCliffs();
     buildRails();
     buildShadow();
 
