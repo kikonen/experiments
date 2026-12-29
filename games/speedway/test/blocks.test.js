@@ -177,25 +177,30 @@ test('wedge (ew): north and south faces taper, foot at the west', () => {
     for (const p of west) assert.equal(p[1], 0);
 });
 
-test('tunnel (ew): ceiling at CORRIDOR_H, mouths open', () => {
+test('tunnel (ew): ceiling at CORRIDOR_H, mouths open below a lintel', () => {
     const track = fakeTrack(1, 1);
     const groups = buildTrackBlocks(track, hooks(
         { '0,0': 'tunnel' }, { '0,0': [6, 6, 6, 6] },
         { corridorAxis: () => 'ew' }));
     const side = group(groups, 'side');
-    // ceiling + 2 walls + 2 outer sides = 5 quads.
-    assert.equal(side.positions.length, 60);
+    // ceiling + 2 walls + 2 outer sides + 2 lintels = 7 quads.
+    assert.equal(side.positions.length, 84);
     // Ceiling: 4 verts at y=CORRIDOR_H facing down.
     const ceiling = vertsWhere(side, [0, -1, 0]);
     assert.equal(ceiling.length, 4);
     for (const p of ceiling) assert.equal(p[1], CH);
-    // Mouth faces (east/west) absent: no +/-X normals at all.
-    assert.equal(vertsWhere(side, [1, 0, 0]).length, 0);
-    assert.equal(vertsWhere(side, [-1, 0, 0]).length, 0);
+    // Mouth faces (east/west) carry lintels only: no wall below CH.
+    const east = vertsWhere(side, [1, 0, 0]);
+    assert.equal(east.length, 4);
+    for (const p of east) assert.ok(p[1] >= CH);
+    const westM = vertsWhere(side, [-1, 0, 0]);
+    assert.equal(westM.length, 4);
+    for (const p of westM) assert.ok(p[1] >= CH);
     // Walls top out at CORRIDOR_H; outer sides reach the deck elev.
-    // y=CH: 4 ceiling + 4 wall-top verts. y=6: 4 outer-side verts.
-    assert.equal(ysAt(side, CH), 8);
-    assert.equal(ysAt(side, 6), 4);
+    // y=CH: 4 ceiling + 4 wall-top + 4 lintel-bottom verts.
+    // y=6: 4 outer-side + 4 lintel-top verts.
+    assert.equal(ysAt(side, CH), 12);
+    assert.equal(ysAt(side, 6), 8);
     assert.equal(ysAt(side, 0), 8);
     // The -Z plane carries both the south wall (0..CH) and the north
     // outer side (0..elev): heights {0, CH, 6}.
@@ -208,21 +213,47 @@ test('tunnel (ew): ceiling at CORRIDOR_H, mouths open', () => {
     }
 });
 
-test('tunnel (ns): north and south mouths open, east/west walled', () => {
+test('tunnel (ns): north and south mouths open below lintels', () => {
     const track = fakeTrack(1, 1);
     const groups = buildTrackBlocks(track, hooks(
         { '0,0': 'tunnel' }, { '0,0': [6, 6, 6, 6] },
         { corridorAxis: () => 'ns' }));
     const side = group(groups, 'side');
-    // No north/south faces at all (mouths skipped).
-    assert.equal(vertsWhere(side, [0, 0, 1]).length, 0);
-    assert.equal(vertsWhere(side, [0, 0, -1]).length, 0);
+    // ceiling + 2 walls + 2 outer sides + 2 lintels = 7 quads.
+    assert.equal(side.positions.length, 84);
+    // North/south faces carry lintels only: no wall below CH.
+    const south = vertsWhere(side, [0, 0, 1]);
+    assert.equal(south.length, 4);
+    for (const p of south) assert.ok(p[1] >= CH);
+    const north = vertsWhere(side, [0, 0, -1]);
+    assert.equal(north.length, 4);
+    for (const p of north) assert.ok(p[1] >= CH);
     // Walls + outer sides on the east/west faces.
     assert.equal(vertsWhere(side, [1, 0, 0]).length, 8);
     assert.equal(vertsWhere(side, [-1, 0, 0]).length, 8);
     assert.equal(vertsWhere(side, [0, -1, 0]).length, 4);
-    assert.equal(ysAt(side, CH), 8);
-    assert.equal(ysAt(side, 6), 4);
+    assert.equal(ysAt(side, CH), 12);
+    assert.equal(ysAt(side, 6), 8);
+});
+
+test('adjacent tunnel cells: no wall on the shared plane, lintels at ends', () => {
+    const track = fakeTrack(1, 2);
+    const groups = buildTrackBlocks(track, hooks(
+        { '0,0': 'tunnel', '0,1': 'tunnel' },
+        { '0,0': [6, 6, 6, 6], '0,1': [6, 6, 6, 6] },
+        { corridorAxis: () => 'ew' }));
+    const side = group(groups, 'side');
+    // One ceiling per cell.
+    assert.equal(vertsWhere(side, [0, -1, 0]).length, 8);
+    // The shared plane z=TS carries no flank face: the corridor runs on.
+    for (const n of [[0, 0, 1], [0, 0, -1]]) {
+        for (const p of vertsWhere(side, n)) {
+            assert.notEqual(p[2], TS, 'no wall on the shared plane');
+        }
+    }
+    // Mouth lintels at both ends of the pair: 8 verts per side face.
+    assert.equal(vertsWhere(side, [1, 0, 0]).length, 8);
+    assert.equal(vertsWhere(side, [-1, 0, 0]).length, 8);
 });
 
 test('adjacent box blocks share bit-identical corner coordinates', () => {
@@ -290,9 +321,9 @@ test('corridor axis falls back to the under-region longer axis', () => {
     const groups = buildTrackBlocks(fakeTrack(cols, rows, wide), hooks(
         { '2,0': 'tunnel' }, { '2,0': [6, 6, 6, 6] }));
     const side = group(groups, 'side');
-    // 'ew' mouths: no east/west faces.
-    assert.equal(vertsWhere(side, [1, 0, 0]).length, 0);
-    assert.equal(vertsWhere(side, [-1, 0, 0]).length, 0);
+    // 'ew' mouths: lintel verts only on the east/west faces.
+    assert.equal(vertsWhere(side, [1, 0, 0]).length, 4);
+    assert.equal(vertsWhere(side, [-1, 0, 0]).length, 4);
     assert.equal(vertsWhere(side, [0, -1, 0]).length, 4);
 
     // 2x4 under-region (taller than wide) -> corridor runs north-south.
@@ -305,9 +336,9 @@ test('corridor axis falls back to the under-region longer axis', () => {
     const groups2 = buildTrackBlocks(fakeTrack(cols2, rows2, tall), hooks(
         { '0,2': 'tunnel' }, { '0,2': [6, 6, 6, 6] }));
     const side2 = group(groups2, 'side');
-    // 'ns' mouths: no north/south faces.
-    assert.equal(vertsWhere(side2, [0, 0, 1]).length, 0);
-    assert.equal(vertsWhere(side2, [0, 0, -1]).length, 0);
+    // 'ns' mouths: lintel verts only on the north/south faces.
+    assert.equal(vertsWhere(side2, [0, 0, 1]).length, 4);
+    assert.equal(vertsWhere(side2, [0, 0, -1]).length, 4);
     assert.equal(vertsWhere(side2, [1, 0, 0]).length, 8);
 });
 

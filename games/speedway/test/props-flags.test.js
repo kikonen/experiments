@@ -49,12 +49,15 @@ function record(mesh) {
 const finite = (e) => e.every(Number.isFinite);
 const zeroed = (e) => e[0] === 0 && e[5] === 0 && e[10] === 0;
 
+// Pennant orbits the POLE: lift to flap height, swing about Y, then reach
+// out from the axis (propM * lift * rot * offset).
 function expectedPennant(p, t, phase, ts) {
     const out = new THREE.Matrix4();
     out.makeTranslation(p.x * ts, 0, p.y * ts);
-    out.multiply(new THREE.Matrix4().makeTranslation(0.71, 2.3, 0));
+    out.multiply(new THREE.Matrix4().makeTranslation(0, 2.3, 0));
     out.multiply(
         new THREE.Matrix4().makeRotationY(Math.sin(t * 6 + phase) * 0.28));
+    out.multiply(new THREE.Matrix4().makeTranslation(0.71, 0, 0));
     return out.elements;
 }
 

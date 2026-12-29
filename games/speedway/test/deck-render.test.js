@@ -151,10 +151,11 @@ test('the block sides merge into one single-sided cliff-coloured mesh', () => {
 
 test('side vertices match the block inventory', () => {
     // Per cell: wedge = 2 trapezoids + bottom, box = 4 sides, tunnel =
-    // ceiling + 2 walls + 2 outer sides; 4 vertices per quad.
+    // ceiling + 1 flank wall pair + 1 mouth lintel (the 2x2 complex skips
+    // its interior faces); 4 vertices per quad.
     const pos = sides[0].geometry.attributes.position.array;
     assert.equal(pos.length / 3,
-        wedges.length * 12 + boxes.length * 16 + tunnels.length * 20);
+        wedges.length * 12 + boxes.length * 16 + tunnels.length * 16);
 });
 
 test('every block cell gets one top mesh at its corner heights', () => {
@@ -182,8 +183,8 @@ test('neighbouring block tops share bit-identical seam corners', () => {
     // The seam-hole fix: adjacent blocks meet at exact shared corners, so
     // the merged field has no gaps between ramp, deck and shoulder. Only
     // corners where BOTH cells agree on the height are seams; where they
-    // differ (the 6-vs-3 data oddity at (24,29)/(24,30)) the step is a
-    // block side, covered by the side mesh, not a shared top corner.
+    // differ the step is a block side, covered by the side mesh, not a
+    // shared top corner.
     const vertsOf = (mesh) => {
         const p = mesh.geometry.attributes.position.array;
         const set = new Set();
@@ -246,8 +247,8 @@ test('the deck plateau blocks sit flat at the deck elevation', () => {
             assert.equal(p[i], DECK_E, `deck (${col},${row})`);
         }
     }
-    // rows 22-28 x cols 23-24 plus (24,29): the crossing stays flat.
-    assert.equal(deck, 15);
+    // rows 22-28 x cols 23-24: the crossing stays flat.
+    assert.equal(deck, 14);
 });
 
 test('chevron arms mark every road wedge', () => {
@@ -267,14 +268,20 @@ test('chevron arms mark every road wedge', () => {
     }
 });
 
-test('the raised grass shoulder renders as a block top, not a lifted quad', () => {
-    const shoulder = topMeshes.find((m) => m.userData.col === 24
+test('the south ramp foot cell tapers to the ground, not a plateau', () => {
+    const foot = topMeshes.find((m) => m.userData.col === 24
         && m.userData.row === 30);
-    assert.ok(shoulder, '(24,30) is a block now');
-    const styles = shoulder.material.map.canvas.styles;
-    assert.ok(styles.includes(GRASS_BASE), 'grass texture on the top');
-    const p = shoulder.geometry.attributes.position.array;
-    for (let i = 1; i < p.length; i += 3) assert.equal(p[i], 3);
+    assert.ok(foot, '(24,30) is a block now');
+    const styles = foot.material.map.canvas.styles;
+    assert.ok(styles.includes(ROAD_BASE), 'road texture on the top');
+    const p = foot.geometry.attributes.position.array;
+    // The foot edge (south, z = 31*TS) sits at y=0: the ramp meets the
+    // ground-level road instead of stalling as a lifted plateau.
+    let footY = 0;
+    for (let i = 1; i < p.length; i += 3) {
+        if (p[i + 2] === 31 * TS) footY += p[i];
+    }
+    assert.equal(footY, 0, 'south edge on the ground');
     // No instanced grass lifts off the ground plane any more.
     for (const m of texturedMeshes(GRASS_BASE, OTHER_BASES)) {
         for (const el of m.matrices.filter(Boolean)) {

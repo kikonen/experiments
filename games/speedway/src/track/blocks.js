@@ -116,41 +116,76 @@ function wedgeSides(m, x0, x1, z0, z1, hs, axis) {
 //   - outer sides y 0 -> elev on those same faces, normals outward (the
 //     0 -> CORRIDOR_H band is back-to-back with the wall; backface culling
 //     shows exactly one of the two from any viewpoint);
-//   - the two faces where the corridor exits (along the road axis) are
-//     skipped entirely - the mouths stay open.
-function tunnelSides(m, x0, x1, z0, z1, hs, axis, ch) {
+//   - the two faces where the corridor exits (along the road axis) carry
+//     no wall or outer side - the mouths stay open - except a lintel band
+//     closing the slab from CORRIDOR_H up to the corner heights, so the
+//     deck edge reads as solid at the opening;
+//   - nb = neighbour block kinds { n, s, e, w }: 'tunnel' | 'box' | null.
+//     A wall/outer-side pair is SKIPPED when the neighbour across that
+//     flank is another tunnel cell - the corridor continues through it and
+//     a face there would stand in the middle of the passage. A lintel is
+//     skipped when the neighbour across the mouth is a tunnel (interior of
+//     the complex) or a box (its own side already closes that plane).
+function tunnelSides(m, x0, x1, z0, z1, hs, axis, ch, nb) {
     const [hNw, hNe, hSe, hSw] = hs;
     // Ceiling (deck underside), facing down.
     m.quad([x0, ch, z0], [x1, ch, z0], [x1, ch, z1], [x0, ch, z1], DOWN,
         [0, 0], [1, 0], [1, 1], [0, 1]);
     if (axis === 'ew') {
         // Corridor runs east-west; walls on the north/south faces.
-        // North wall, normal +Z (into the corridor).
-        m.quad([x0, 0, z0], [x1, 0, z0], [x1, ch, z0], [x0, ch, z0],
-            [0, 0, 1], [0, 0], [1, 0], [1, 1], [0, 1]);
-        // South wall, normal -Z (into the corridor).
-        m.quad([x1, 0, z1], [x0, 0, z1], [x0, ch, z1], [x1, ch, z1],
-            [0, 0, -1], [1, 0], [0, 0], [0, 1], [1, 1]);
-        // Outer sides on the same faces, y 0 -> elev, outward.
-        m.quad([x0, hNw, z0], [x1, hNe, z0], [x1, 0, z0], [x0, 0, z0],
-            [0, 0, -1], [0, 1], [1, 1], [1, 0], [0, 0]);
-        m.quad([x1, hSe, z1], [x0, hSw, z1], [x0, 0, z1], [x1, 0, z1],
-            [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0]);
-        // East + west faces skipped: the corridor mouths exit there.
+        if (nb.n !== 'tunnel') {
+            // North wall, normal +Z (into the corridor).
+            m.quad([x0, 0, z0], [x1, 0, z0], [x1, ch, z0], [x0, ch, z0],
+                [0, 0, 1], [0, 0], [1, 0], [1, 1], [0, 1]);
+            // Outer side on the same face, y 0 -> elev, outward.
+            m.quad([x0, hNw, z0], [x1, hNe, z0], [x1, 0, z0], [x0, 0, z0],
+                [0, 0, -1], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
+        if (nb.s !== 'tunnel') {
+            // South wall, normal -Z (into the corridor).
+            m.quad([x1, 0, z1], [x0, 0, z1], [x0, ch, z1], [x1, ch, z1],
+                [0, 0, -1], [1, 0], [0, 0], [0, 1], [1, 1]);
+            // Outer side on the same face, y 0 -> elev, outward.
+            m.quad([x1, hSe, z1], [x0, hSw, z1], [x0, 0, z1], [x1, 0, z1],
+                [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
+        // East + west faces: the corridor mouths, open below CORRIDOR_H.
+        // The lintel closes the slab band above each open mouth.
+        if (nb.e !== 'tunnel' && nb.e !== 'box' && Math.max(hNe, hSe) > ch) {
+            m.quad([x1, hNe, z0], [x1, hSe, z1], [x1, ch, z1], [x1, ch, z0],
+                [1, 0, 0], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
+        if (nb.w !== 'tunnel' && nb.w !== 'box' && Math.max(hNw, hSw) > ch) {
+            m.quad([x0, hNw, z0], [x0, ch, z0], [x0, ch, z1], [x0, hSw, z1],
+                [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
+        }
     } else {
         // Corridor runs north-south; walls on the east/west faces.
-        // East wall, normal -X (into the corridor).
-        m.quad([x1, 0, z0], [x1, 0, z1], [x1, ch, z1], [x1, ch, z0],
-            [-1, 0, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
-        // West wall, normal +X (into the corridor).
-        m.quad([x0, 0, z1], [x0, 0, z0], [x0, ch, z0], [x0, ch, z1],
-            [1, 0, 0], [1, 0], [0, 0], [0, 1], [1, 1]);
-        // Outer sides on the same faces, y 0 -> elev, outward.
-        m.quad([x1, hNe, z0], [x1, hSe, z1], [x1, 0, z1], [x1, 0, z0],
-            [1, 0, 0], [0, 1], [1, 1], [1, 0], [0, 0]);
-        m.quad([x0, hNw, z0], [x0, 0, z0], [x0, 0, z1], [x0, hSw, z1],
-            [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
-        // North + south faces skipped: the corridor mouths exit there.
+        if (nb.e !== 'tunnel') {
+            // East wall, normal -X (into the corridor).
+            m.quad([x1, 0, z0], [x1, 0, z1], [x1, ch, z1], [x1, ch, z0],
+                [-1, 0, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+            // Outer side on the same face, y 0 -> elev, outward.
+            m.quad([x1, hNe, z0], [x1, hSe, z1], [x1, 0, z1], [x1, 0, z0],
+                [1, 0, 0], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
+        if (nb.w !== 'tunnel') {
+            // West wall, normal +X (into the corridor).
+            m.quad([x0, 0, z1], [x0, 0, z0], [x0, ch, z0], [x0, ch, z1],
+                [1, 0, 0], [1, 0], [0, 0], [0, 1], [1, 1]);
+            // Outer side on the same face, y 0 -> elev, outward.
+            m.quad([x0, hNw, z0], [x0, 0, z0], [x0, 0, z1], [x0, hSw, z1],
+                [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
+        }
+        // North + south faces: the corridor mouths, open below CORRIDOR_H.
+        if (nb.n !== 'tunnel' && nb.n !== 'box' && Math.max(hNw, hNe) > ch) {
+            m.quad([x0, hNw, z0], [x1, hNe, z0], [x1, ch, z0], [x0, ch, z0],
+                [0, 0, -1], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
+        if (nb.s !== 'tunnel' && nb.s !== 'box' && Math.max(hSe, hSw) > ch) {
+            m.quad([x1, hSe, z1], [x0, hSw, z1], [x0, ch, z1], [x1, ch, z1],
+                [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0]);
+        }
     }
 }
 
@@ -240,7 +275,19 @@ export function buildTrackBlocks(track, h) {
                 const axis = corridorAxis
                     ? corridorAxis(track, col, row)
                     : deriveCorridorAxis(track, col, row);
-                tunnelSides(side, x0, x1, z0, z1, hs, axis, ch);
+                const nbKind = (c, r) => {
+                    if (c < 0 || r < 0 || c >= track.cols
+                            || r >= track.rows) {
+                        return null;
+                    }
+                    return blockKind(track, c, r);
+                };
+                tunnelSides(side, x0, x1, z0, z1, hs, axis, ch, {
+                    n: nbKind(col, row - 1),
+                    s: nbKind(col, row + 1),
+                    e: nbKind(col + 1, row),
+                    w: nbKind(col - 1, row),
+                });
             } else {
                 // 'box' (and any unknown kind) draws as a flat box.
                 boxSides(side, x0, x1, z0, z1, hs);
