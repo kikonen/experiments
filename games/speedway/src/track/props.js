@@ -21,8 +21,12 @@ const _rot = new THREE.Matrix4();
 const _a = new THREE.Matrix4();
 const _b = new THREE.Matrix4();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-// Pennant flap rotates about this pivot, offset from the flag origin.
+// Pennant rest pose: out from the pole at flap height. The update swings
+// the pennant ABOUT THE POLE axis (lift, swing, reach out), so it orbits
+// the pole instead of spinning about its own centre.
 const PENNANT_T = new THREE.Matrix4().makeTranslation(0.71, 2.3, 0);
+const PENNANT_LIFT = new THREE.Matrix4().makeTranslation(0, 2.3, 0);
+const PENNANT_OFF = new THREE.Matrix4().makeTranslation(0.71, 0, 0);
 
 function hash01(x, z) {
     const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -234,7 +238,8 @@ export function buildScenery(track) {
                 continue;
             }
             _rot.makeRotationY(Math.sin(t * 6 + f.phase) * 0.28);
-            _b.multiplyMatrices(f.propM, PENNANT_T).multiply(_rot);
+            _b.multiplyMatrices(f.propM, PENNANT_LIFT).multiply(_rot)
+                .multiply(PENNANT_OFF);
             f.mesh.setMatrixAt(f.index, _b);
         }
         for (const f of pennants) f.mesh.instanceMatrix.needsUpdate = true;

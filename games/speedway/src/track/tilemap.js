@@ -337,11 +337,25 @@ export function blockKind(track, col, row) {
     return underLevels(track, col, row).length > 0 ? 'tunnel' : 'box';
 }
 
+// A ramp's foot edge meets the neighbour's height only when a same-tile
+// road neighbour (within LEVEL_JOIN) continues the surface there; against
+// any other neighbour it drops to the ground, so the foot never stalls as
+// a flat plateau above a lower surface.
+function footElev(track, id, col, row, e) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return 0;
+    }
+    if (track.tiles[cellIndex(track, col, row)] !== id) return 0;
+    const ne = cellElev(track, col, row);
+    return Math.abs(ne - e) >= LEVEL_JOIN ? 0 : ne;
+}
+
 // Corner heights [nw, ne, se, sw] in metres (north = -Z); null = plain
 // ground. Ramp: the entry edge (facing the lower neighbour) drops to that
-// neighbour's height, the exit and cross edges keep the cell's own elev, so
-// a foot cell lands on the ground-level neighbour. Under levels never carve
-// corners - the generator cuts the tunnel corridor itself.
+// neighbour's height only when a same-tile road neighbour continues the
+// surface, otherwise to the ground; the exit and cross edges keep the
+// cell's own elev. Under levels never carve corners - the generator cuts
+// the tunnel corridor itself.
 export function cornerHeights(track, col, row) {
     if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
         return null;
@@ -354,11 +368,19 @@ export function cornerHeights(track, col, row) {
     if (axis === 'ns') {
         const hN = nbElev(track, id, col, row - 1, e);
         const hS = nbElev(track, id, col, row + 1, e);
-        const low = Math.min(hN, hS);
-        return hS < hN ? [e, e, low, low] : [low, low, e, e];
+        if (hS < hN) {
+            const f = footElev(track, id, col, row + 1, e);
+            return [e, e, f, f];
+        }
+        const f = footElev(track, id, col, row - 1, e);
+        return [f, f, e, e];
     }
     const hW = nbElev(track, id, col - 1, row, e);
     const hE = nbElev(track, id, col + 1, row, e);
-    const low = Math.min(hW, hE);
-    return hE < hW ? [e, low, low, e] : [low, e, e, low];
+    if (hE < hW) {
+        const f = footElev(track, id, col + 1, row, e);
+        return [e, f, f, e];
+    }
+    const f = footElev(track, id, col - 1, row, e);
+    return [f, e, e, f];
 }

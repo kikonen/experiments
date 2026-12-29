@@ -26,13 +26,33 @@ for physics and mesh. Each elevated cell becomes a closed prism:
 - **wedge** — ramp cell: top is a plane from the entry-edge height to
   the exit-edge height along ONE axis (`rampAxis` = the dominant
   neighbour gradient); the cross edges stay at the cell's own elev;
-  the foot edge sits at y=0. Vertices carry the heights — no rigid
+  the foot edge sits at the ground (or a continuing same-tile
+  neighbour's height, round 11). Vertices carry the heights — no rigid
   plane rotation, so no warping and no seam gaps.
 - **tunnel** — deck cell with `under`: deck top at the cell elev, a
   corridor cut through it along the road axis (width = the road cell,
   ceiling at `CORRIDOR_H` = 4 m): two side walls y 0→CORRIDOR_H, a
   ceiling face, outer sides down to y=0 with the mouths left open
   (the round-9 underpass rule).
+
+## Round 11 refinements
+
+- **Tunnel interior skip** — a wall/outer-side pair is skipped when
+  the neighbour across that flank is another tunnel cell: the corridor
+  continues through it, and a face there stood in the middle of the
+  passage (the phantom wall).
+- **Mouth lintels** — the open mouth faces gain a lintel band from
+  CORRIDOR_H up to the corner heights, so the deck slab reads solid at
+  the opening instead of showing its unlit underside. A lintel is
+  skipped where the neighbour across the mouth is a tunnel (complex
+  interior) or a box (its own side already closes that plane).
+- **Foot rule** — a wedge's foot edge drops to the neighbour's height
+  only when a same-tile road neighbour within LEVEL_JOIN continues the
+  surface (`footElev` in tilemap.js); against anything else it drops to
+  the ground, so a foot never stalls as a flat plateau above a lower
+  surface.
+- **Data** — the south approach mirrors the north: (24,30) is a road
+  wedge, not elevated grass; cols 23-24 share every seam.
 
 Adjacent blocks share exact corner positions → watertight, no seam
 holes. Plain ground cells (elev 0, no under) stay the existing ground
