@@ -190,6 +190,85 @@ export function surfaceNearest(track, wx, wz, h) {
     return best;
 }
 
+// A step of at least this many metres between same-surface neighbours is
+// another level (a deck over the road), not a ramp. build.js asks the same
+// question when it decides which quads to tilt.
+export const LEVEL_JOIN = 4;
+
+function cellIndex(track, col, row) {
+    return row * track.cols + col;
+}
+
+// Flat elevation of one cell: the value the render draws that cell at.
+export function cellElev(track, col, row) {
+    if (!track.elev) return 0;
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return 0;
+    return track.elev[cellIndex(track, col, row)];
+}
+
+function nbElev(track, id, col, row, e) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return e;
+    if (track.tiles[cellIndex(track, col, row)] !== id) return e;
+    const ne = cellElev(track, col, row);
+    return Math.abs(ne - e) >= LEVEL_JOIN ? e : ne;
+}
+
+// Tilt of one cell's quad, or null when the render draws it flat. Shared so
+// the ride height and the render cannot disagree about where a ramp is.
+export function cellTilt(track, col, row) {
+    const id = track.tiles[cellIndex(track, col, row)];
+    if (!TILE_DEFS[id].surface) return null;
+    const e = cellElev(track, col, row);
+    if (e <= 0) return null;
+    const ts = track.tileSize;
+    const hN = nbElev(track, id, col, row - 1, e);
+    const hS = nbElev(track, id, col, row + 1, e);
+    const hW = nbElev(track, id, col - 1, row, e);
+    const hE = nbElev(track, id, col + 1, row, e);
+    const sz = (hS - hN) / (2 * ts);
+    const sx = (hE - hW) / (2 * ts);
+    if (Math.abs(sz) < 0.01 && Math.abs(sx) < 0.01) return null;
+    return { sz, sx, y: e + (hN + hS + hW + hE - 4 * e) / 4 };
+}
+
+// Every level the cell under this point offers, flat: its own elevation
+// first, then any marked level beneath it.
+export function cellLevels(track, wx, wz) {
+    const col = Math.floor(wx / track.tileSize);
+    const row = Math.floor(wz / track.tileSize);
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return [0];
+    const list = [cellElev(track, col, row)];
+    const levels = track.underIndex
+        && track.underIndex.get(cellIndex(track, col, row));
+    if (levels) for (const h of levels) if (!list.includes(h)) list.push(h);
+    return list;
+}
+
+// The height a body rides. The render draws flat ground at each cell's own
+// level and tilts only ramp cells, so a body rides flat everywhere else:
+// interpolating across a cliff the renderer does not draw would lift a car
+// up an invisible slope beside the deck.
+export function rideHeight(track, wx, wz, h) {
+    const col = Math.floor(wx / track.tileSize);
+    const row = Math.floor(wz / track.tileSize);
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return elevAt(track, wx, wz);
+    }
+    if (cellTilt(track, col, row)) return surfaceNearest(track, wx, wz, h);
+    const list = cellLevels(track, wx, wz);
+    if (!isNum(h)) return list[0];
+    let best = list[0];
+    let bestD = Math.abs(best - h);
+    for (let i = 1; i < list.length; i++) {
+        const d = Math.abs(list[i] - h);
+        if (d < bestD) {
+            best = list[i];
+            bestD = d;
+        }
+    }
+    return best;
+}
+
 // Extra helper (beyond contract): circle-vs-prop test for the solid props
 // listed in track.props, so game.js can collide trees/boulders/tires.
 export function solidPropAt(track, wx, wz) {

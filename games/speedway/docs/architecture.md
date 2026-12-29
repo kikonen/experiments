@@ -77,6 +77,11 @@ surfacesAt(track, wx, wz) -> number[]  // topmost first, then the marked
 surfaceNearest(track, wx, wz, h) -> number
 // the available level nearest h; a non-finite h (fresh car, reset) gives
 // the topmost, i.e. the elevAt answer
+rideHeight(track, wx, wz, h) -> number
+// the height a body rides: a flat cell gives its own level (the render
+// draws flat ground there), a ramp cell glides via surfaceNearest
+cellTilt(track, col, row) -> { sz, sx, y } | null  // ramp quad tilt
+LEVEL_JOIN = 4  // a same-surface step >= this is another level, not a ramp
 ```
 
 ### `track/tiles.js` (W2)
@@ -86,7 +91,9 @@ surfaceNearest(track, wx, wz, h) -> number
 // tilemap import from there so node tests stay three-free);
 // tiles.js re-exports both.
 TILE = { GRASS: 0, ROAD: 1, DIRT: 2, SAND: 3, WATER: 4, ROCK: 5 }
-TILE_DEFS = { 0: { name, grip }, ... }   // solid: true for water/rock
+TILE_DEFS = { 0: { name, grip }, ... }
+// solid: true for water/rock; surface: true for the ground types the
+// render lays as (tiltable) quads — road, dirt, water
 createTileTextures() -> { [id]: THREE.Texture }   // tiles.js
 ```
 
@@ -128,7 +135,7 @@ createVehicle() -> V
 // V = { x, z, h, vx, vz, heading, steer, throttle, brake, handbrake,
 //       speed, slip, rpm, damage: 0 }
 // h = metres, the surface level the car rides; game.js resyncs it every
-// substep via surfaceNearest (docs/two-levels.md).
+// substep via rideHeight (docs/two-levels.md).
 stepVehicle(v, ctrl, dt, grip)
 // ctrl = { steer: -1..1, throttle: 0..1, brake: 0..1, handbrake: bool }
 // force-based bicycle model: engine along heading, lateral friction scaled

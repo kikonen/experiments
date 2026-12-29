@@ -216,3 +216,24 @@ One owner per file.
   side-view harness (tmp/crossing.html) puts one car per level at the
   crossing. Docs: docs/two-levels.md.
 
+- 2026-12-29 — Round-8 batch (racing-line regression): riding went flat.
+  The round-7 bilinear resync lifted a car up the invisible slope the
+  topmost bleeds beside the deck; the AI's line met walls it could not
+  see. tilemap.js adds `rideHeight` — a flat cell gives its own level
+  plus marked lower levels, only ramp cells glide via `surfaceNearest` —
+  with `cellTilt`/`LEVEL_JOIN` shared so render and physics agree on
+  where a ramp is; `build.js` now takes the ramp tilt from there.
+  game.js collide gained the level wall: a cell offering no level within
+  4 m of the car's own is refused (the deck's side face), and the new
+  embankment skirts make those walls visible — vertical faces on every
+  elevated down-step, ramp mouths left open. track2 gained a checkpoint
+  and two flags at the south ramp mouth (23.5, 30.5, h 3) where the
+  racing line enters the deck; tiledefs marks the surface tiles.
+  Tests +5: 161/161 — rideHeight flat/ramp/corridor on the synthetic
+  bridge, the track2 bleed cell stays grounded while the plateau is a
+  wall, the AI 3-lap harness now rides `rideHeight` under the wall rule,
+  and 26 frozen skirts close the deck faces with open mouths. Proof:
+  smoke-headless green (crash chain, pause flow, zero page errors);
+  crossing-harness shots (tmp/round8-skirt-*.jpg) for the skirts.
+  Docs: docs/two-levels.md round-8 section.
+

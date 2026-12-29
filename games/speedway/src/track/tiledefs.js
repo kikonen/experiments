@@ -11,12 +11,14 @@ export const TILE = {
 
 // Prop tiles (6+) never appear in the tiles array; they are placed via the
 // track JSON `props` array and rendered as instanced meshes by build.js.
+// `surface` marks the ground types the render lays as tiltable quads, so the
+// physics ride height can ask the same question the renderer does.
 export const TILE_DEFS = {
     0: { name: 'grass', grip: 0.75 },
-    1: { name: 'road', grip: 1.0 },
-    2: { name: 'dirt', grip: 0.85 },
+    1: { name: 'road', grip: 1.0, surface: true },
+    2: { name: 'dirt', grip: 0.85, surface: true },
     3: { name: 'sand', grip: 0.5 },
-    4: { name: 'water', grip: 0.0, solid: true },
+    4: { name: 'water', grip: 0.0, solid: true, surface: true },
     5: { name: 'rock', grip: 0.0, solid: true },
     6: { name: 'tree', grip: 0.75, solid: true, prop: true },
     7: { name: 'boulder', grip: 0.6, solid: true, prop: true },
