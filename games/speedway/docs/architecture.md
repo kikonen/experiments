@@ -257,6 +257,24 @@ at `camera.maxSpan` — so neither escapes the screen; a gap beyond
 and resets both side by side. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
 ?crash (forces a crash shortly after GO).
 
+### `debug/*` (round 9) — pure math + DOM panel; docs/debug-camera.md
+
+```js
+createFlyCam(x, y, z, yaw?, pitch?) -> { pos, yaw, pitch }
+flycamDir(cam) -> { x, y, z }  // yaw 0 = -Z, yaw+ = right, pitch+ = up
+turnFlyCam(cam, dYaw, dPitch)  // pitch clamped to +/- PITCH_LIMIT (1.48)
+flycamLookAt(cam, tx, ty, tz)  // vertical target: keep yaw, clamp pitch
+stepFlyCam(cam, { fwd, strafe, up }, dt, boost?)  // dt clamped to 0.1 s
+FLY_SPEED = 16; FLY_BOOST = 2.6
+deckBounds(track) -> { xMin, xMax, zMin, zMax, cx, cz, top } | null
+// bbox of the cells at least LEVEL_JOIN above ground; null w/o a deck
+bridgePresets(track) -> [{ name, pos, look }]  // [] when no deck
+```
+
+game.js freezes the physics substeps while the tools are active and
+overrides the chase camera + fog in render(). Input: F3/` toggle, drag
+look, WASD + Q/E, Shift boost. Seam: ?debug=1 (+ window.__speedwayDebug).
+
 ### `src/config.js` (main session, read-only)
 
 Single source of tunables: physics, damage, AI difficulties, camera,
@@ -275,6 +293,7 @@ dependencies:
 - `vehicle.test.js`, `damage.test.js` — pure car modules: physics
   invariants (terminal speed, braking, slip/drift, wall restitution, NaN
   guards) and the damage model (accumulate, smoke, sticky burn, reset).
+- `debug.test.js` — flycam math + bridge presets (pure, no three/DOM).
 - Planned: `tilemap.test.js` (validation + queries) once the track lands;
   headless Chrome smoke test at integration (boots, zero console errors,
   race flow runs). Audio and rendering are proven by the smoke test plus
