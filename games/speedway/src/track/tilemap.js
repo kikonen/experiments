@@ -293,3 +293,72 @@ export function solidPropAt(track, wx, wz) {
     }
     return false;
 }
+
+// --- round-10 block model: per-cell closed blocks --------------------------
+// Pure additions for the merged block generator; the legacy cellTilt /
+// rideHeight path above is untouched until integration syncs them.
+
+export const CORRIDOR_H = 4;
+
+// Per-metre gradient above which an elevated surface cell counts as a ramp.
+const RAMP_EPS = 0.01;
+
+// Dominant neighbour-gradient axis of a ramp cell: 'ns', 'ew' or null.
+// Ramps use cellTilt's neighbour rule (same tile, under LEVEL_JOIN); a
+// two-gradient cell reports its dominant axis, ties go 'ns' - the data is
+// normalised separately.
+export function rampAxis(track, col, row) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return null;
+    }
+    const id = track.tiles[cellIndex(track, col, row)];
+    if (!TILE_DEFS[id].surface) return null;
+    const e = cellElev(track, col, row);
+    if (e <= 0) return null;
+    const ts = track.tileSize;
+    const sz = (nbElev(track, id, col, row + 1, e)
+        - nbElev(track, id, col, row - 1, e)) / (2 * ts);
+    const sx = (nbElev(track, id, col + 1, row, e)
+        - nbElev(track, id, col - 1, row, e)) / (2 * ts);
+    if (Math.abs(sz) < RAMP_EPS && Math.abs(sx) < RAMP_EPS) return null;
+    return Math.abs(sz) >= Math.abs(sx) ? 'ns' : 'ew';
+}
+
+// 'wedge' | 'tunnel' | 'box' | null: wedge when the cell ramps, tunnel when
+// elevated with a level beneath, box for other elevated cells, null on the
+// plain ground plane.
+export function blockKind(track, col, row) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return null;
+    }
+    if (rampAxis(track, col, row)) return 'wedge';
+    const e = cellElev(track, col, row);
+    if (e <= 0) return null;
+    return underLevels(track, col, row).length > 0 ? 'tunnel' : 'box';
+}
+
+// Corner heights [nw, ne, se, sw] in metres (north = -Z); null = plain
+// ground. Ramp: the entry edge (facing the lower neighbour) drops to that
+// neighbour's height, the exit and cross edges keep the cell's own elev, so
+// a foot cell lands on the ground-level neighbour. Under levels never carve
+// corners - the generator cuts the tunnel corridor itself.
+export function cornerHeights(track, col, row) {
+    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
+        return null;
+    }
+    const e = cellElev(track, col, row);
+    if (e <= 0) return null;
+    const axis = rampAxis(track, col, row);
+    if (!axis) return [e, e, e, e];
+    const id = track.tiles[cellIndex(track, col, row)];
+    if (axis === 'ns') {
+        const hN = nbElev(track, id, col, row - 1, e);
+        const hS = nbElev(track, id, col, row + 1, e);
+        const low = Math.min(hN, hS);
+        return hS < hN ? [e, e, low, low] : [low, low, e, e];
+    }
+    const hW = nbElev(track, id, col - 1, row, e);
+    const hE = nbElev(track, id, col + 1, row, e);
+    const low = Math.min(hW, hE);
+    return hE < hW ? [e, low, low, e] : [low, e, e, low];
+}
