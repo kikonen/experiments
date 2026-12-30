@@ -162,6 +162,15 @@ body {
     justify-content: center;
     margin-top: 18px;
 }
+.version {
+    position: absolute;
+    right: 10px;
+    bottom: 8px;
+    margin: 0;
+    color: var(--dim);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+}
 
 button {
     font: inherit;
