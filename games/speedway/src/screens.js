@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { load, save } from './options.js';
+import { VERSION } from '../version.js';
 
 const TRACKS = [
     ['track1', 'Sandpit Ring'],
@@ -154,7 +155,7 @@ export function mountScreens(hooks = {}) {
         btn('start', 'primary', startRace),
         btn('options', '', () => openOptions('title')),
     );
-    title.append(controls, titleBtns);
+    title.append(controls, titleBtns, el('p', 'version', 'v' + VERSION));
 
     // --- options ---------------------------------------------------------
     const optionsPanel = el('section', 'panel screen-options');

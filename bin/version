@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Build version per experiment. The version is committed inside the
+# experiment as version.js - which the experiment imports and shows on its
+# title screen - so the published site carries it with no build step. This
+# script only reads and increments it; committing is left to you.
+#
+#   bin/version list                        every experiment that has one
+#   bin/version show games/speedway         print its version
+#   bin/version bump games/speedway         patch: 1.0.0 -> 1.0.1
+#   bin/version bump games/speedway minor   minor: 1.0.1 -> 1.1.0
+#   bin/version bump games/speedway major
+#   bin/version bump games/speedway 2.0     explicit number
+#   bin/version bump games/speedway "r13"   arbitrary text
+#
+# A directory experiment keeps <dir>/version.js; a bare .html experiment
+# keeps a sibling <name>.version.js. The first bump creates the file.
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+usage() {
+    echo "usage: bin/version list|show <experiment>|bump <experiment> [part]" \
+        >&2
+    exit 1
+}
+
+# The version file of an experiment (a directory or a bare .html file).
+version_file() {
+    local exp="${1%/}"
+    if [ -d "$exp" ]; then
+        printf '%s/version.js\n' "$exp"
+    else
+        printf '%s.version.js\n' "${exp%.html}"
+    fi
+}
+
+# The experiment a version file belongs to (used by list).
+experiment_of() {
+    case "$(basename "$1")" in
+        version.js) dirname "$1" ;;
+        *.version.js) printf '%s.html\n' "${1%.version.js}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+read_version() {
+    local v=''
+    [ -f "$1" ] || return 1
+    v="$(sed -n "s/^export const VERSION = '\(.*\)';\$/\1/p" "$1" | head -1)"
+    [ -n "$v" ] || return 1
+    printf '%s\n' "$v"
+}
+
+# Rewrite only the VERSION line, leaving any other content of the file alone.
+write_version() {
+    local file="$1" val="$2" tmp esc
+    esc="$(printf '%s' "$val" | sed 's/[&|]/\\&/g')"
+    tmp="$(mktemp)"
+    sed "s|^\(export const VERSION = \).*;\$|\1'$esc';|" "$file" > "$tmp"
+    mv "$tmp" "$file"
+}
+
+num() {
+    case "$1" in
+        ''|*[!0-9]*) printf '0\n' ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# major|minor|patch bump a X.Y.Z string; anything else is taken verbatim.
+next_version() {
+    local cur="$1" spec="$2" maj min pat
+    case "$spec" in
+        major|minor|patch) ;;
+        *) printf '%s\n' "$spec"; return ;;
+    esac
+    IFS='.' read -r maj min pat <<< "$cur"
+    maj="$(num "$maj")"; min="$(num "$min")"; pat="$(num "$pat")"
+    case "$spec" in
+        major) printf '%d.0.0\n' "$((maj + 1))" ;;
+        minor) printf '%d.%d.0\n' "$maj" "$((min + 1))" ;;
+        patch) printf '%d.%d.%d\n' "$maj" "$min" "$((pat + 1))" ;;
+    esac
+}
+
+do_list() {
+    local found=0 f
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        printf '%-26s %s\n' "$(experiment_of "$f")" "$(read_version "$f")"
+        found=1
+    done < <(find games simulations -maxdepth 2 \
+        \( -name version.js -o -name '*.version.js' \) 2>/dev/null | sort)
+    if [ "$found" = 0 ]; then
+        echo "bin/version: no experiment carries a version yet" >&2
+    fi
+}
+
+do_show() {
+    local exp="${1:-}" f v
+    [ -n "$exp" ] || usage
+    f="$(version_file "$exp")"
+    v="$(read_version "$f")" || {
+        echo "bin/version: no version in $f" >&2
+        exit 1
+    }
+    printf '%s\n' "$v"
+}
+
+do_bump() {
+    local exp="${1:-}" spec="${2:-patch}" f cur next
+    [ -n "$exp" ] || usage
+    f="$(version_file "$exp")"
+    if [ ! -f "$f" ]; then
+        mkdir -p "$(dirname "$f")"
+        {
+            echo '// Build version of this experiment.'
+            echo '// Bump with: bin/version bump <path> [part]'
+            echo "export const VERSION = '1.0.0';"
+        } > "$f"
+        echo "$(experiment_of "$f"): created at 1.0.0"
+        return
+    fi
+    cur="$(read_version "$f")" || {
+        echo "bin/version: no VERSION line in $f" >&2
+        exit 1
+    }
+    next="$(next_version "$cur" "$spec")"
+    [ "$next" != "$cur" ] || {
+        echo "bin/version: '$spec' leaves $cur unchanged" >&2
+        exit 1
+    }
+    write_version "$f" "$next"
+    echo "$(experiment_of "$f"): $cur -> $next (uncommitted)"
+}
+
+case "${1:-list}" in
+    list) do_list ;;
+    show) shift; do_show "$@" ;;
+    bump) shift; do_bump "$@" ;;
+    -h|--help|help) usage ;;
+    *) echo "bin/version: unknown command '$1'" >&2; usage ;;
+esac

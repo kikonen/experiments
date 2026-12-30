@@ -44,6 +44,8 @@ for item in "${SITE[@]}"; do
 done
 size="$(du -sch "${SITE[@]}" 2>/dev/null | tail -1 | cut -f1)"
 echo ">> site: ${SITE[*]} ($size)"
+echo ">> versions"
+"$ROOT_DIR/bin/version" list || true
 
 if [ "${1:-}" != "--yes" ]; then
     printf 'Deploy %s to %s:%s  [y/N] ' "${SITE[*]}" "$remote" "$rdir"
