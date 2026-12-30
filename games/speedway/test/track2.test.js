@@ -218,13 +218,21 @@ test('track2 flag gates hug their checkpoint and stand on their surface', () => 
             + `(${cp.x}, ${cp.y})`);
         for (const f of [a, b]) {
             const cellE = cellElev(f);
-            const base = elevAt(track2, f.x * TS, f.y * TS);
-            // A base that misses its own cell floats or sinks - that is the
-            // "flag sunk into the bridge" defect, not a cosmetic one.
-            assert.ok(Math.abs(base - cellE) < 0.05,
-                `flag (${f.x}, ${f.y}) base ${base.toFixed(2)} stands on `
-                + `cell elev ${cellE}`);
-            if (cellE > 0) continue; // deck gates stand on the deck road
+            // props.js stands a pole on its own cell's flat level, so a pole
+            // can only float or sink if its cell is not the surface its
+            // checkpoint sits on - the "flag sunk into the bridge" defect.
+            assert.equal(cellE, cellElev(cp),
+                `flag (${f.x}, ${f.y}) stands on elev ${cellE}, its `
+                + `checkpoint on ${cellElev(cp)}`);
+            if (cellE > 0) {
+                // Elevated gates hug their cell edge: mid-tile would put the
+                // pole in the middle of the driving lane.
+                const fx = f.x - Math.floor(f.x);
+                const edge = Math.min(fx, 1 - fx) * TS;
+                assert.ok(edge <= 1.5, `elevated flag (${f.x}, ${f.y}) `
+                    + `stands ${edge.toFixed(2)} m from its cell edge`);
+                continue;
+            }
             const cell = Math.floor(f.y) * track2.cols + Math.floor(f.x);
             assert.notEqual(json2.tiles[cell], TILE.ROAD,
                 `ground flag (${f.x}, ${f.y}) stands on the road`);
