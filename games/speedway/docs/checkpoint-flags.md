@@ -17,16 +17,19 @@ the goal gate.
 
 ## Placement rules
 
-1. **Base = `elevAt(x, z)`**, which is bilinear across cell centres and
-   exact only *at* them. On the 16 m deck (cols 23-24) the poles go at
-   tile 23.5 / 24.5: anywhere else the neighbour cell's elev-0 bleeds
-   across the cell boundary and buries the pole mid-shaft.
+1. **Base = the flat level of the pole's own cell** (`cellElev`) — the
+   value the render draws that cell at. Props used to ride `elevAt`, a
+   bilinear blend across cell centres: exact at a centre, bleeding a
+   neighbour's height in everywhere else, which is what buried the deck
+   poles. On the flat cell level a pole may sit anywhere in its cell.
 2. **On the ground**, stand the pair on the bisector of the arrival and
    departure directions, offset `min(run, 1) + m` from the cp with
    `m ≈ 0.3` tiles, sliding tangentially when the bisector lands on-road.
 3. **Off-road and off-solid** — except on the deck, where every road is
-   two tiles wide and has no shoulder: poles at world x 188 / 196 frame
-   the 184-200 deck instead of clustering in its middle.
+   two tiles wide and has no shoulder. Deck poles hug the edge: world
+   x 185 / 199 (tile 23.125 / 24.875), 1 m inside the 184-200 deck and
+   clear of the guardrail standing on the edge itself. Mid-tile
+   (188 / 196) leaves the pole in the middle of the driving lane.
 4. Keep ≥ 1.2 m clearance from other props (a fence counts as a ±4 m
    segment) and the pair midpoint within 0.5 tiles of its cp.
 
@@ -43,8 +46,9 @@ the goal gate.
 
 ## Gotchas
 
-- `track2.json` has **mixed line endings** (30 CRLF lines among LF).
-  Never normalise the whole file — edits must preserve them.
+- `track2.json` has **mixed line endings** (33 CRLF lines among LF).
+  Never normalise the whole file — a patch tool will silently rewrite
+  every ending, so check `git diff --stat` after touching it.
 - A pole standing on the road surface is correct, not a bug: flags are
   scenery.
 - Data edits are worth checking with a placement script before commit;
