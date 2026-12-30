@@ -108,6 +108,9 @@ createPath(track) -> P
 // P.project(x, z)  -> { x, z, dirX, dirZ, s }
 //   nearest point on the closed checkpoint polyline; s = arc
 //   distance from cp0 in [0, loopLen).
+// P.progress(x, z) -> metres
+//   arc distance from the LAP LINE (the last checkpoint, where the goal
+//   gate stands); s rotated so ranking never inverts just after the gate.
 // P.behind(x, z, meters) -> { x, z, dirX, dirZ }  walk back along loop
 // P.roadSnap(x, z, minGrip = 0, h = null) -> { x, z }
 //   nearest non-solid, prop-free point; minGrip > 0 prefers
@@ -251,11 +254,12 @@ substeps, frame dt clamped to 50 ms) and the wiring input -> vehicle/ai ->
 race -> mesh -> fx -> hud -> audio. Also owns the C64-style crash/penalty
 state machine: big hits or burned-out damage spin the player car out
 (explode() fireball + burn column), then BOTH cars reset onto the road
-before the crash site with an equal restart (no stun handicap). The
+before the crash site with an equal restart. The
 camera frames both cars — midpoint aim, pull-back with separation, capped
 at `camera.maxSpan` — so neither escapes the screen; a gap beyond
-`rubber.gap` (backstop past the camera's reach) penalises the slower car
-and resets both side by side. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
+`rubber.gap` (backstop past the camera's reach) is a CATCH-UP, not a
+penalty: the trailer alone (ranked by laps, then `path.progress`) is
+teleported `rubber.catchup` metres behind the leader. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
 ?crash (forces a crash shortly after GO).
 
 ### `debug/*` (round 9) — pure math + DOM panel; docs/debug-camera.md
@@ -281,7 +285,7 @@ look, WASD + Q/E, Shift boost. Seam: ?debug=1 (+ window.__speedwayDebug).
 Single source of tunables: physics, damage, AI difficulties, camera,
 audio, and the gameplay batch: `start.lateral` (grid offset), `crash.*`
 (trigger severity, spin-out, equal respawn) and `rubber.*`
-(off-screen gap limit, hold time, penalty, cooldown).
+(off-screen gap limit, hold time, catch-up distance, cooldown, ack).
 Writers read it, never edit it; propose changes in the report instead.
 
 ## Tests

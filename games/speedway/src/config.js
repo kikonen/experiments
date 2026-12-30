@@ -33,10 +33,10 @@ export const CONFIG = {
     rubber: {
         gap: 160,         // m — beyond what the camera can frame
         hold: 3.0,        // s the gap must persist
-        stun: 2.0,        // penalty seconds for the slower car
+        catchup: 15,      // m the trailer is pulled back behind the leader
         cooldown: 6.0,    // s before the rule may trip again
-        notice: 3.0,      // disclaimer seconds on screen
-        spinTurns: 1,     // full mesh turns of the penalty donut
+        ack: 3.0,         // s of the catch-up donut on the trailer
+        spinTurns: 1,     // full mesh turns of that donut
     },
     ai: [
         { name: 'easy', speed: 0.82, error: 0.30, rubber: 0.0 },

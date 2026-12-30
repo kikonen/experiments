@@ -98,6 +98,20 @@ test('behind wraps around the loop and crosses segment boundaries', () => {
     assertVec(c.dirZ, -1, 'dirZ');
 });
 
+test('progress measures arc metres from the gate, the last checkpoint', () => {
+    assertVec(path.progress(56, 128), 0, 'standing on the gate');
+    assertVec(path.progress(56, 60), 68, '4 m short of the gate');
+    assertVec(path.progress(61, 56), 77, '5 m past cp0, 77 m past the gate');
+});
+
+test('progress ranks a car far along the lap ahead of one just past the gate', () => {
+    // Raw `s` inverts this pair (68 vs 217) because s counts from cp0, not
+    // from the gate — the ranking bug the catch-up rule must not repeat.
+    const far = path.progress(124, 56);
+    const fresh = path.progress(56, 127);
+    assert.ok(far > fresh, `far ${far} must lead fresh ${fresh}`);
+});
+
 test('roadSnap escapes a rock border tile onto high-grip ground', () => {
     const r = path.roadSnap(4, 4); // centre of the border tile (0, 0)
     assert.ok(!solidAt(track, r.x, r.z), 'snapped point is not solid');
