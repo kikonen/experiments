@@ -78,9 +78,12 @@ surfaceNearest(track, wx, wz, h) -> number
 // the available level nearest h; a non-finite h (fresh car, reset) gives
 // the topmost, i.e. the elevAt answer
 rideHeight(track, wx, wz, h) -> number
-// the height a body rides: a flat cell gives its own level (the render
-// draws flat ground there), a ramp cell glides via surfaceNearest
-cellTilt(track, col, row) -> { sz, sx, y } | null  // ramp quad tilt
+// the height a body rides: the rendered top surface at that point (topAt),
+// or the nearest marked level beneath it
+topAt(track, wx, wz) -> number
+// the RENDERED top surface: flat on a box cell, the wedge on a ramp;
+// scenery stands on it and rideHeight rides it
+cellTilt(track, col, row) -> { sz, sx, y } | null  // legacy ramp quad tilt
 LEVEL_JOIN = 4  // a same-surface step >= this is another level, not a ramp
 underLevels(track, col, row) -> number[]  // levels marked beneath a cell
 ```

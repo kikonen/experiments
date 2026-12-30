@@ -6,7 +6,7 @@ import { register } from 'node:module';
 // register the stub hook BEFORE the dynamic imports below.
 register('./three-stub-hook.mjs', import.meta.url);
 const { loadTrack, elevAt, surfacesAt, surfaceNearest, rideHeight,
-    cellTilt } =
+    cellTilt, topAt } =
     await import('../src/track/tilemap.js');
 
 const TS = 8;
@@ -156,11 +156,19 @@ test('rideHeight keeps a car beside the deck off the invisible slope', () => {
         'the cell beside the deck is not a ramp');
 });
 
-test('rideHeight glides on ramp cells like the nearest sync', () => {
+test('rideHeight rides the rendered wedge on ramp cells', () => {
     const [wx, wz] = at(3, 1);
     assert.ok(cellTilt(track, 3, 1), 'the ramp cell tilts');
-    assert.equal(rideHeight(track, wx, wz, 0), 2, 'glides up the ramp');
-    assert.equal(rideHeight(track, wx, wz, 4), 2, 'stays on the ramp');
+    assert.equal(elevAt(track, wx, wz), 2, 'the cell level is the high side');
+    // The block render draws this cell as a wedge: its north edge drops to
+    // the foot, so the centre stands at the midpoint, not at the cell level.
+    assert.equal(topAt(track, wx, wz), 1, 'the wedge top is the midpoint');
+    assert.equal(rideHeight(track, wx, wz, 0), 1,
+        'rides the wedge, not the cell top');
+    assert.equal(rideHeight(track, wx, wz, 4), 1, 'stays on the wedge');
+    assert.equal(rideHeight(track, wx, wz, null), 1, 'first ride reads it too');
+    const [gx, gz] = [3.5 * TS, 1.25 * TS];
+    assert.equal(rideHeight(track, gx, gz, 0), 0.5, 'glides from the foot');
 });
 
 test('rideHeight keeps the marked corridor and the deck level', () => {
@@ -170,5 +178,9 @@ test('rideHeight keeps the marked corridor and the deck level', () => {
     assert.equal(rideHeight(track, cx, cz, 0), 0, 'ground stays ground');
     assert.equal(rideHeight(track, cx, cz, null), 0, 'first ride reads flat');
     const [dx, dz] = at(3, 3);
-    assert.equal(rideHeight(track, dx, dz, 6), 6, 'the deck stays deck');
+    // Every elevated cell of this 2 m-per-row profile is a wedge: its north
+    // neighbour sits under LEVEL_JOIN, so the deck centre rides the wedge.
+    assert.equal(topAt(track, dx, dz), 5, 'the deck cell is a wedge here');
+    assert.equal(rideHeight(track, dx, dz, 6), 5, 'the deck car stays up');
+    assert.equal(rideHeight(track, dx, dz, 0), 0, 'a ground car stays down');
 });

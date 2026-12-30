@@ -7,7 +7,8 @@ import { register } from 'node:module';
 // reach tiles.js -> bare 'three'; register the stub hook BEFORE imports.
 register('./three-stub-hook.mjs', import.meta.url);
 const { loadTrack, elevAt, solidAt, solidPropAt, gripAt, surfacesAt,
-    rideHeight, LEVEL_JOIN } = await import('../src/track/tilemap.js');
+    rideHeight, topAt, blockKind, LEVEL_JOIN } =
+    await import('../src/track/tilemap.js');
 const { surfaceMaskAt, roadMaskAt, TILE } =
     await import('../src/track/tiles.js');
 const { createPath } = await import('../src/track/path.js');
@@ -508,6 +509,27 @@ test('rideHeight keeps a ground car beside the deck at ground level', () => {
     // no level within LEVEL_JOIN, which is what the collide gate refuses.
     assert.equal(rideHeight(track2, 23.5 * TS, 25.5 * TS, 0), 6,
         'the deck side offers no level near 0');
+});
+
+test('rideHeight rides the rendered top on every track2 cell', () => {
+    let wedges = 0;
+    let sunk = 0;
+    for (let row = 0; row < track2.rows; row++) {
+        for (let col = 0; col < track2.cols; col++) {
+            const wx = (col + 0.5) * TS;
+            const wz = (row + 0.5) * TS;
+            const top = topAt(track2, wx, wz);
+            assert.equal(rideHeight(track2, wx, wz, top), top,
+                `cell ${col},${row} rides what the mesh draws`);
+            if (blockKind(track2, col, row) !== 'wedge') continue;
+            wedges++;
+            // The old flat model rode the cell level here, above the wedge.
+            if (top < cellElev({ x: col, y: row }) - 0.01) sunk++;
+        }
+    }
+    assert.ok(wedges >= 10, `the track carries ramps, saw ${wedges}`);
+    assert.equal(sunk, wedges,
+        'every ramp cell rides the wedge, none floats at the cell level');
 });
 
 test('a car driven west along the ground road stays under the deck', () => {
