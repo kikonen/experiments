@@ -17,11 +17,12 @@ the goal gate.
 
 ## Placement rules
 
-1. **Base = the flat level of the pole's own cell** (`cellElev`) — the
-   value the render draws that cell at. Props used to ride `elevAt`, a
-   bilinear blend across cell centres: exact at a centre, bleeding a
-   neighbour's height in everywhere else, which is what buried the deck
-   poles. On the flat cell level a pole may sit anywhere in its cell.
+1. **Base = `topAt(x, z)`** — the surface the render actually draws: the
+   cell's flat level on a box cell, the sloped wedge quad on a ramp cell.
+   Two wrong answers lived here before. `elevAt` is a bilinear blend that
+   bled a neighbour's height across the cell boundary and buried the deck
+   poles; `cellElev` is flat everywhere, which left the ramp poles hanging
+   up to 1.5 m over the wedge they stand on.
 2. **On the ground**, stand the pair on the bisector of the arrival and
    departure directions, offset `min(run, 1) + m` from the cp with
    `m ≈ 0.3` tiles, sliding tangentially when the bisector lands on-road.

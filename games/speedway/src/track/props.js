@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cellElev } from './tilemap.js';
+import { topAt } from './tilemap.js';
 
 export const SCENERY = {
     10: 'houseA', 11: 'houseB', 12: 'houseC',
@@ -175,11 +175,11 @@ export function buildScenery(track) {
             plist = [['pole', part(0, 1.3, 0)]];
         }
 
-        // Props stand on the flat level the render draws their own cell at.
-        // A bilinear blend would sink a pole set near a deck edge; cellElev
-        // is 0 on tracks without an elev layer.
-        _dummy.position.set(p.x * ts,
-            cellElev(track, Math.floor(p.x), Math.floor(p.y)), p.y * ts);
+        // Props stand on the surface the render draws: flat on a box cell,
+        // on the sloped wedge of a ramp cell. A bilinear blend (elevAt) bled
+        // a neighbour's height across the boundary and sank deck poles.
+        _dummy.position.set(p.x * ts, topAt(track, p.x * ts, p.y * ts),
+            p.y * ts);
         _dummy.rotation.set(0, p.rot + spin, 0);
         _dummy.scale.setScalar(scale);
         _dummy.updateMatrix();
