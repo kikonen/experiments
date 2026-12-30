@@ -22,6 +22,11 @@ const GO_SHOW = 0.7;      // seconds 'GO!' stays on screen
 
 const ZERO_CTRL = { steer: 0, throttle: 0, brake: 0, handbrake: false };
 
+// Car colours: the player's comes from the options, the rival's is fixed.
+// Both tint the HUD behind-mark, so they live here.
+const PLAYER_COLOR = '#d23c2a';
+const AI_COLOR = '#3c7ad2';
+
 // Optional modules: the core loop plays fine without them.
 async function optional(path) {
     try {
@@ -78,7 +83,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let cpFlash = [];      // s of flash left per checkpoint
     let sceneT = 0;        // scenery animation clock
     let sceneryUpdate = null;
-    let penaltySpin = null; // { car, t } late-car indicator
 
     let raf = 0;
     let running = false;
@@ -190,7 +194,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         rubberHold = 0;
         rubberCd = 0;
         cpFlash = new Array(track.checkpoints.length).fill(0);
-        penaltySpin = null;
         sceneT = 0;
         sceneryUpdate = trackBuilt && trackBuilt.update
             ? trackBuilt.update : null;
@@ -207,7 +210,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         damage = createDamage();
         const playerV = createVehicle(plSlot.x, plSlot.z, h0);
         playerV.h = rideHeight(track, plSlot.x, plSlot.z, null);
-        carMesh = createCarMesh(options.carColor || '#d23c2a');
+        carMesh = createCarMesh(options.carColor || PLAYER_COLOR);
         scene.add(carMesh.group);
         cars = [{ v: playerV, isAI: false }];
 
@@ -215,7 +218,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (aiMod) {
             const aiV = createVehicle(aiSlot.x, aiSlot.z, h0);
             aiV.h = rideHeight(track, aiSlot.x, aiSlot.z, null);
-            const mesh = createCarMesh('#3c7ad2');
+            const mesh = createCarMesh(AI_COLOR);
             scene.add(mesh.group);
             drivers.push({
                 v: aiV,
@@ -539,7 +542,12 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         } else if (trail === 0 && autoDriver) {
             autoDriver.syncTo(slot.x, slot.z, slot.heading, tv.h);
         }
-        penaltySpin = { car: trail, t: CONFIG.rubber.ack };
+        // The pull-back is reported in the HUD, not by spinning the car.
+        if (hooks && hooks.setCarMark) {
+            hooks.setCarMark(trail === 0
+                ? (options.carColor || PLAYER_COLOR) : AI_COLOR,
+                CONFIG.rubber.mark);
+        }
         rubberHold = 0;
         rubberCd = CONFIG.rubber.cooldown;
         logEvent('rubber-catchup');
@@ -709,19 +717,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 if (!on) hiddenCps.push(i);
             }
             if (sceneryUpdate) sceneryUpdate(sceneT, hiddenCps);
-            if (penaltySpin) {
-                penaltySpin.t -= dt;
-                // Smoothstep donut over the ack window: one eased turn that
-                // lands exactly on the heading — no runaway, no snap-back.
-                const k = Math.min(1, Math.max(0,
-                    1 - penaltySpin.t / CONFIG.rubber.ack));
-                const ang = k * k * (3 - 2 * k) * Math.PI * 2 *
-                    CONFIG.rubber.spinTurns;
-                const mesh = penaltySpin.car === 0 ? carMesh
-                    : (drivers[0] ? drivers[0].mesh : null);
-                if (mesh) mesh.group.rotation.y += ang;
-                if (penaltySpin.t <= 0) penaltySpin = null;
-            }
             if (fx) fx.update(dt);
             if (hud) hud.update(v, damage.state);
             // Frame both cars. A tilted camera's ground band is NOT

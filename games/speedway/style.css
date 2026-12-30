@@ -300,6 +300,29 @@ input[type='range'] {
     width: 140px;
 }
 
+.hud-car {
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.car-glyph {
+    display: block;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 17px;
+}
+
+.car-mark-text {
+    font-size: 0.9rem;
+    color: var(--dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
 .hud-label {
     display: block;
     font-size: 0.65rem;

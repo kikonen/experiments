@@ -35,8 +35,7 @@ export const CONFIG = {
         hold: 3.0,        // s the gap must persist
         catchup: 15,      // m the trailer is pulled back behind the leader
         cooldown: 6.0,    // s before the rule may trip again
-        ack: 3.0,         // s of the catch-up donut on the trailer
-        spinTurns: 1,     // full mesh turns of that donut
+        mark: 2.5,        // s the HUD behind-mark stays up
     },
     ai: [
         { name: 'easy', speed: 0.82, error: 0.30, rubber: 0.0 },

@@ -279,3 +279,37 @@ One owner per file.
   green (crash chain, pause flow, zero page errors); tmp/r12-shots.mjs
   shots tmp/r12-after-*.jpg; fresh-eyes review SHIP on all 8 shots.
   Docs: docs/checkpoint-flags.md.
+- 2026-12-30 — Round-12 follow-up (user: the rubber donut read as "the
+  car is spinning on the road"; they wanted a HUD indicator, not a
+  spin). The donut was not buggy — round 5 applies the smoothstep yaw
+  AFTER setPose() zeroes the rotation — but it was misread, so it is
+  gone. `penaltySpin` removed from game.js; `rubber.spinTurns` /
+  `rubber.ack` replaced by `rubber.mark` (2.5 s). The catch-up now
+  raises a top-centre HUD mark: a side-view car glyph tinted with the
+  moved car's colour (the player's `options.carColor`, the AI
+  `#3c7ad2`) beside the word "behind", hidden on any screen change and
+  on dispose. Suite 211/211; smoke-headless green.
+
+  First capture came back with the glyph INVISIBLE and the first judge
+  correctly called it: a viewBox-only `<svg>` has no intrinsic size and
+  collapsed to zero width inside the shrink-to-fit flex row (the mark
+  measured 76 px wide, the text alone). Fixed with explicit width/height
+  on the svg plus `flex: 0 0 auto` and a size in style.css; the wheels
+  also gained a light outline, since #0c0f12 on the dark panel would not
+  have read. Mark now measures 125x31 with a 34x17 glyph.
+
+  tmp/r12-mark.mjs leaves the player idle so the AI outruns the 160 m
+  limit and the rule trips for real: mark up in AI colour at top-centre,
+  shot tmp/r12-mark-hud.jpg plus a 3x crop tmp/r12-mark-crop.jpg, hidden
+  again once the window elapsed, no page errors. Fresh-eyes SHIP.
+
+  FOUND WHILE PROVING, reported and NOT fixed: the catch-up ranks the
+  wrong car on the first lap. track2's grid sits 11.1 m BEFORE the gate
+  (tmp/r12-rank.mjs: progress 961.3 m of a 972.3 m lap, cp29 = the lap
+  line = 0), so a car parked on the grid holds nearly the maximum
+  progress and any car that has left the grid without completing a lap
+  ranks BELOW it. The live run confirmed it — the AI was 160 m ahead and
+  was teleported back as the "trailer", inverting the rule's own "the
+  leading car is never punished" intent. A fix needs a race-position
+  measure that survives the grid-before-gate offset: `laps * lapLen +
+  progress`, provided the lap counter agrees on the gate.

@@ -262,7 +262,9 @@ camera frames both cars — midpoint aim, pull-back with separation, capped
 at `camera.maxSpan` — so neither escapes the screen; a gap beyond
 `rubber.gap` (backstop past the camera's reach) is a CATCH-UP, not a
 penalty: the trailer alone (ranked by laps, then `path.progress`) is
-teleported `rubber.catchup` metres behind the leader. Test seams: ?autopilot, ?autotest (state + `speedway:event` logs),
+teleported `rubber.catchup` metres behind the leader, and a HUD car mark
+names the car that moved for `rubber.mark` seconds. Test seams:
+?autopilot, ?autotest (state + `speedway:event` logs),
 ?crash (forces a crash shortly after GO).
 
 ### `debug/*` (round 9) — pure math + DOM panel; docs/debug-camera.md
@@ -288,7 +290,7 @@ look, WASD + Q/E, Shift boost. Seam: ?debug=1 (+ window.__speedwayDebug).
 Single source of tunables: physics, damage, AI difficulties, camera,
 audio, and the gameplay batch: `start.lateral` (grid offset), `crash.*`
 (trigger severity, spin-out, equal respawn) and `rubber.*`
-(off-screen gap limit, hold time, catch-up distance, cooldown, ack).
+(off-screen gap limit, hold time, catch-up distance, cooldown, mark).
 Writers read it, never edit it; propose changes in the report instead.
 
 ## Tests
