@@ -258,3 +258,24 @@ One owner per file.
   now exports underLevels(); build() leaves a face open when an under
   level continues into a driveable neighbour. deck-render.test.js:
   22 skirts, mouths open. Suite stays 176/176.
+
+- 2026-12-30 — Round-12 batch (user: flags adrift / clustered mid-bridge /
+  one sunk; the lap fired 47.6 m before the goal post; "YOU WERE TOO
+  SLOW" while leading). Diagnosed first (tmp/r12-*.mjs, gitignored):
+  flags are explicit props (tile 16) paired POSITIONALLY
+  (cp = floor(i/2)), their bases ride bilinear elevAt, and the last cp
+  stood short of the gate. track2.json: 58 flag lines re-placed into 60
+  (the 10 deck poles moved onto tile 23.5/24.5 so each base meets the
+  deck exactly — worst |base - cellElev| 0.0000) and cp29 added at the
+  gate (9.5, 30.5), so the lap line IS the goal post; the cp28 gate
+  narrowed from 40.6 m to 20.8 m. Logic: `path.progress()` measures arc
+  metres from the last cp (the gate); the rubber rule became a CATCH-UP
+  — the trailer alone (ranked by laps, then progress) is teleported
+  `rubber.catchup` (15 m) behind the leader, with no disclaimer and no
+  stun. `rubber.stun` / `rubber.notice` are gone from config; `ack: 3.0`
+  drives the donut. Tests +4: 209/209 (flag gates hug their cp and stand
+  on their surface; the lap line sits at the gate; progress values;
+  progress ranking against the raw-`s` inversion). Proof: smoke-headless
+  green (crash chain, pause flow, zero page errors); tmp/r12-shots.mjs
+  shots tmp/r12-after-*.jpg; fresh-eyes review SHIP on all 8 shots.
+  Docs: docs/checkpoint-flags.md.

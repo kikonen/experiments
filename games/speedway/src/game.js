@@ -68,11 +68,9 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
     let cars = [];
     let autoDriver = null;
 
-    // C64-style crash/penalty state: spin-out animation, stun penalties and
-    // the off-screen gap rule all live here.
+    // C64-style crash/penalty state: spin-out animation and the off-screen
+    // gap rule all live here.
     const crash = { active: false, t: 0, spin: 0, seamDone: false };
-    let stun = 0;          // s of penalty stop left for the player car
-    let aiStun = 0;
     let rubberHold = 0;    // s the car gap has stayed beyond the limit
     let rubberCd = 0;      // s before the gap rule may trip again
     let aiSeamDone = false; // ?aicrash=1 test seam latch
@@ -189,8 +187,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         crash.spin = 0;
         crash.seamDone = false;
         aiSeamDone = false;
-        stun = 0;
-        aiStun = 0;
         rubberHold = 0;
         rubberCd = 0;
         cpFlash = new Array(track.checkpoints.length).fill(0);
@@ -298,7 +294,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 y: Math.round(elevAt(track, v.x, v.z) * 100) / 100,
                 h: Math.round(v.h * 100) / 100,
                 crash: crash.active,
-                stun: Math.round(stun * 10) / 10,
                 ai: ai ? {
                     speed: Math.round(ai.speed * 10) / 10,
                     x: Math.round(ai.x),
@@ -519,25 +514,35 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         logEvent('ai-crash-reset');
     }
 
-    // Cars split beyond one screen: the slower car is penalised and both
-    // reset next to each other at the slower car's track position.
-    function doRubberReset() {
-        const order = race.state.order;
-        const slower = order[order.length - 1];
-        const sv = cars[slower].v;
-        placePair(sv.x, sv.z, 0, sv.h);
-        if (slower === 0) stun = CONFIG.rubber.stun;
-        else aiStun = CONFIG.rubber.stun;
-        penaltySpin = { car: slower, t: CONFIG.rubber.notice };
+    // Cars split beyond one screen: the TRAILER alone is pulled a short way
+    // back behind the leader, so the leading car is never punished for the
+    // trailer's mistake. Ranking uses laps then arc progress from the gate.
+    function doRubberCatchup() {
+        const laps = race.state.lapsDone || [0, 0];
+        const prog = [0, 1].map((i) =>
+            path.progress(cars[i].v.x, cars[i].v.z));
+        const rank = [0, 1].sort((a, b) => (laps[b] - laps[a]) ||
+            (prog[b] - prog[a]));
+        const lead = cars[rank[0]].v;
+        const trail = rank[1];
+        const tv = cars[trail].v;
+        const p = path.behind(lead.x, lead.z, CONFIG.rubber.catchup);
+        const snap = path.roadSnap(p.x, p.z, 0.85, tv.h);
+        const slot = safeSlot({
+            x: snap.x,
+            z: snap.z,
+            heading: Math.atan2(p.dirZ, p.dirX),
+        }, tv.h);
+        teleport(tv, slot, tv.h);
+        if (trail === 1 && drivers[0]) {
+            drivers[0].driver.syncTo(slot.x, slot.z, slot.heading, tv.h);
+        } else if (trail === 0 && autoDriver) {
+            autoDriver.syncTo(slot.x, slot.z, slot.heading, tv.h);
+        }
+        penaltySpin = { car: trail, t: CONFIG.rubber.ack };
         rubberHold = 0;
         rubberCd = CONFIG.rubber.cooldown;
-        if (hooks && hooks.setNotice) {
-            hooks.setNotice(slower === 0
-                ? 'YOU WERE TOO SLOW! PENALTY & RESET'
-                : 'RIVAL WAS TOO SLOW! PENALTY & RESET',
-                CONFIG.rubber.notice);
-        }
-        logEvent('rubber-reset');
+        logEvent('rubber-catchup');
     }
 
     function step(dt) {
@@ -612,9 +617,6 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         let ctrl = ZERO_CTRL;
         if (crash.active) {
             stepCrash(v, dt);
-        } else if (stun > 0) {
-            stun -= dt;
-            stepVehicle(v, ZERO_CTRL, dt, gripAt(track, v.x, v.z));
         } else if (autoDriver) {
             ctrl = autoDriver.ctrlFor(v, dt, rivals);
             stepVehicle(v, ctrl, dt, gripAt(track, v.x, v.z));
@@ -636,9 +638,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
                 if (d.damage.state.burned) {
                     beginAiCrash(d);
                 } else {
-                    let c = ZERO_CTRL;
-                    if (aiStun > 0) aiStun -= dt;
-                    else c = d.driver.ctrlFor(d.v, dt, [v]);
+                    const c = d.driver.ctrlFor(d.v, dt, [v]);
                     stepVehicle(d.v, c, dt,
                         gripAt(track, d.v.x, d.v.z));
                 }
@@ -658,7 +658,8 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
         if (damage.state.burned && !crash.active) beginCrash();
 
         // Off-screen gap rule: cars more than CONFIG.rubber.gap apart for
-        // CONFIG.rubber.hold seconds -> penalise the slower one, reset both.
+        // CONFIG.rubber.hold seconds -> pull the trailer back behind the
+        // leader so both cars stay inside one screen.
         const aiCrashing = drivers.some((d) => d.crash.active);
         if (cars.length > 1 && !crash.active && !aiCrashing
                 && rubberCd <= 0) {
@@ -666,7 +667,7 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             const gap = Math.hypot(ai.x - v.x, ai.z - v.z);
             if (gap > CONFIG.rubber.gap) {
                 rubberHold += dt;
-                if (rubberHold >= CONFIG.rubber.hold) doRubberReset();
+                if (rubberHold >= CONFIG.rubber.hold) doRubberCatchup();
             } else {
                 rubberHold = 0;
             }
@@ -710,10 +711,10 @@ export function createGame({ canvas, options = {}, hooks = null } = {}) {
             if (sceneryUpdate) sceneryUpdate(sceneT, hiddenCps);
             if (penaltySpin) {
                 penaltySpin.t -= dt;
-                // Smoothstep donut over the notice: one eased turn that
+                // Smoothstep donut over the ack window: one eased turn that
                 // lands exactly on the heading — no runaway, no snap-back.
                 const k = Math.min(1, Math.max(0,
-                    1 - penaltySpin.t / CONFIG.rubber.notice));
+                    1 - penaltySpin.t / CONFIG.rubber.ack));
                 const ang = k * k * (3 - 2 * k) * Math.PI * 2 *
                     CONFIG.rubber.spinTurns;
                 const mesh = penaltySpin.car === 0 ? carMesh

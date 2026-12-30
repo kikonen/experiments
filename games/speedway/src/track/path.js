@@ -51,6 +51,17 @@ export function createPath(track) {
         return { x: n.x, z: n.z, dirX: n.dirX, dirZ: n.dirZ, s: n.s };
     }
 
+    // Arc metres travelled since the LAP LINE, which is the last checkpoint
+    // (where the goal gate stands). `project().s` starts at the FIRST
+    // checkpoint, so ranking on it inverts every car just after the gate;
+    // rotating the origin fixes that.
+    const sGate = segs[segs.length - 1].start;
+
+    function progress(x, z) {
+        const s = nearest(x, z).s;
+        return (s - sGate + loopLen) % loopLen;
+    }
+
     function behind(x, z, meters) {
         const near = nearest(x, z);
         let target = (near.s - meters) % loopLen;
@@ -144,5 +155,5 @@ export function createPath(track) {
         ];
     }
 
-    return { project, behind, roadSnap, pair };
+    return { project, behind, roadSnap, pair, progress };
 }
