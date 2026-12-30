@@ -31,7 +31,7 @@ test('track2 loads as Overpass Eight with an elev layer', () => {
     assert.equal(track2.cols * track2.rows, 1728);
     assert.equal(json2.elev.length, 1728);
     assert.ok(track2.elev, 'loaded track carries the elev layer');
-    assert.equal(track2.checkpoints.length, 29);
+    assert.equal(track2.checkpoints.length, 30);
     assert.equal(track2.checkpoints.filter((c) => c.h === 6).length, 4);
     assert.equal(track2.checkpoints.filter((c) => c.h === 3).length, 1);
 });
@@ -50,7 +50,7 @@ test('checkpoint h defaults to 0 and passes through', () => {
     for (const c of track2.checkpoints) {
         assert.ok(Number.isFinite(c.h), `cp (${c.x}, ${c.y}) h`);
     }
-    assert.equal(track2.checkpoints.filter((c) => c.h === 0).length, 24);
+    assert.equal(track2.checkpoints.filter((c) => c.h === 0).length, 25);
 });
 
 // ------------------------------------------------------------------ elevAt --
@@ -148,6 +148,25 @@ function distToElevRoad(x, y) {
     return best;
 }
 
+// Tile units from a point to the nearest road cell (any level).
+function distToRoad(x, y) {
+    let best = Infinity;
+    const fx = Math.floor(x);
+    const fy = Math.floor(y);
+    for (let r = fy - 3; r <= fy + 3; r++) {
+        for (let c = fx - 3; c <= fx + 3; c++) {
+            if (c < 0 || r < 0 || c >= track2.cols || r >= track2.rows) {
+                continue;
+            }
+            if (json2.tiles[r * track2.cols + c] !== TILE.ROAD) continue;
+            const dx = Math.max(c - x, 0, x - (c + 1));
+            const dy = Math.max(r - y, 0, y - (r + 1));
+            best = Math.min(best, Math.hypot(dx, dy));
+        }
+    }
+    return best;
+}
+
 test('no props stand under the deck (only flags on the deck, gate)', () => {
     for (const p of track2.props) {
         const e = cellElev(p);
@@ -185,6 +204,46 @@ test('track2 flags: two per checkpoint, deck flags stand on the deck', () => {
     }
     assert.equal(onDeck, 10,
         'the 5 elevated checkpoints get 2 deck flags each');
+});
+
+test('track2 flag gates hug their checkpoint and stand on their surface', () => {
+    const flags = track2.props.filter((p) => p.tile === 16);
+    for (let k = 0; k < track2.checkpoints.length; k++) {
+        const cp = track2.checkpoints[k];
+        const a = flags[k * 2];
+        const b = flags[k * 2 + 1];
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const off = Math.hypot(mid.x - cp.x, mid.y - cp.y);
+        assert.ok(off <= 0.6, `cp${k} gate midpoint ${off.toFixed(2)}t from `
+            + `(${cp.x}, ${cp.y})`);
+        for (const f of [a, b]) {
+            const cellE = cellElev(f);
+            const base = elevAt(track2, f.x * TS, f.y * TS);
+            // A base that misses its own cell floats or sinks - that is the
+            // "flag sunk into the bridge" defect, not a cosmetic one.
+            assert.ok(Math.abs(base - cellE) < 0.05,
+                `flag (${f.x}, ${f.y}) base ${base.toFixed(2)} stands on `
+                + `cell elev ${cellE}`);
+            if (cellE > 0) continue; // deck gates stand on the deck road
+            const cell = Math.floor(f.y) * track2.cols + Math.floor(f.x);
+            assert.notEqual(json2.tiles[cell], TILE.ROAD,
+                `ground flag (${f.x}, ${f.y}) stands on the road`);
+            const d = distToRoad(f.x, f.y);
+            assert.ok(d <= 0.75, `ground flag (${f.x}, ${f.y}) sits `
+                + `${d.toFixed(2)}t off the road edge`);
+        }
+    }
+});
+
+test('track2 lap line sits at the goal gate', () => {
+    // The lap fires on the LAST checkpoint, so it has to be the gate the
+    // player sees - not a corner 47 m short of it.
+    const gates = track2.props.filter((p) => p.tile === 8);
+    assert.equal(gates.length, 1);
+    const last = track2.checkpoints[track2.checkpoints.length - 1];
+    const d = Math.hypot(last.x - gates[0].x, last.y - gates[0].y);
+    assert.ok(d < 0.01, `last cp (${last.x}, ${last.y}) is ${d.toFixed(3)}t `
+        + `from the gate (${gates[0].x}, ${gates[0].y})`);
 });
 
 test('every track2 checkpoint is capturable at its own layer', () => {
