@@ -231,19 +231,6 @@ export function cellTilt(track, col, row) {
     return { sz, sx, y: e + (hN + hS + hW + hE - 4 * e) / 4 };
 }
 
-// Every level the cell under this point offers, flat: its own elevation
-// first, then any marked level beneath it.
-export function cellLevels(track, wx, wz) {
-    const col = Math.floor(wx / track.tileSize);
-    const row = Math.floor(wz / track.tileSize);
-    if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) return [0];
-    const list = [cellElev(track, col, row)];
-    const levels = track.underIndex
-        && track.underIndex.get(cellIndex(track, col, row));
-    if (levels) for (const h of levels) if (!list.includes(h)) list.push(h);
-    return list;
-}
-
 // The lower levels marked beneath one cell (a road under a deck), flat.
 export function underLevels(track, col, row) {
     if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
@@ -254,18 +241,19 @@ export function underLevels(track, col, row) {
     return list || [];
 }
 
-// The height a body rides. The render draws flat ground at each cell's own
-// level and tilts only ramp cells, so a body rides flat everywhere else:
-// interpolating across a cliff the renderer does not draw would lift a car
-// up an invisible slope beside the deck.
+// The height a body rides: the rendered top surface at that point - flat on
+// a box cell, the sloped wedge on a ramp - or the nearest level beneath it,
+// so a car under the deck keeps the ground and one on the deck keeps the deck.
 export function rideHeight(track, wx, wz, h) {
     const col = Math.floor(wx / track.tileSize);
     const row = Math.floor(wz / track.tileSize);
     if (col < 0 || row < 0 || col >= track.cols || row >= track.rows) {
         return elevAt(track, wx, wz);
     }
-    if (cellTilt(track, col, row)) return surfaceNearest(track, wx, wz, h);
-    const list = cellLevels(track, wx, wz);
+    const list = [topAt(track, wx, wz)];
+    for (const u of underLevels(track, col, row)) {
+        if (!list.includes(u)) list.push(u);
+    }
     if (!isNum(h)) return list[0];
     let best = list[0];
     let bestD = Math.abs(best - h);
@@ -295,8 +283,8 @@ export function solidPropAt(track, wx, wz) {
 }
 
 // --- round-10 block model: per-cell closed blocks --------------------------
-// Pure additions for the merged block generator; the legacy cellTilt /
-// rideHeight path above is untouched until integration syncs them.
+// Pure additions for the merged block generator. rideHeight above now rides
+// the same surfaces (topAt); cellTilt / surfaceNearest are legacy exports.
 
 export const CORRIDOR_H = 4;
 
@@ -387,8 +375,7 @@ export function cornerHeights(track, col, row) {
 
 // Height of the RENDERED top surface at a world point: the cell's flat
 // level on box/tunnel cells, the sloped wedge quad on ramp cells. Scenery
-// stands on this. rideHeight's legacy cellTilt path is a different model
-// and disagrees with the block render on ramps.
+// stands on this and rideHeight rides it, so props and cars agree.
 export function topAt(track, wx, wz) {
     const ts = track.tileSize;
     const col = Math.floor(wx / ts);

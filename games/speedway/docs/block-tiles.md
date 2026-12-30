@@ -69,9 +69,10 @@ blockKind(track, col, row)     -> 'box' | 'wedge' | 'tunnel' | null
 CORRIDOR_H = 4
 ```
 
-`rideHeight` / `surfaceNearest` read the same corner heights so the
-car and the mesh can never disagree. `cellTilt`'s midpoint edge
-formula goes away.
+`rideHeight` rides `topAt`, the same corner heights the mesh draws from,
+so the car and the mesh can never disagree. `cellTilt`'s midpoint edge
+formula is legacy (kept as a tested export); `surfaceNearest` is
+superseded by `rideHeight`.
 
 ## What it replaces
 
