@@ -14,6 +14,21 @@ const CONFETTI_COLORS = [
     '#e8b52d', '#d23c2a', '#2a7bd2', '#3aa655', '#d8e0d8', '#e07b28',
 ];
 
+// Side-view car for the HUD behind-mark; the body picks up the car colour.
+// The svg carries explicit width/height: a viewBox-only svg collapses to
+// zero width inside the shrink-to-fit flex row. The wheels are outlined
+// so they still read against the dark HUD panel.
+const CAR_GLYPH = [
+    '<svg class="car-glyph" viewBox="0 0 26 13" width="34" height="17"',
+    ' aria-hidden="true">',
+    '<path fill="currentColor" d="M2 6h4l3-4h8l3 4h4v4H2z"/>',
+    '<circle cx="7.5" cy="10.5" r="2.4" fill="#0c0f12"',
+    ' stroke="#d8e0d8" stroke-width="1.1"/>',
+    '<circle cx="19" cy="10.5" r="2.4" fill="#0c0f12"',
+    ' stroke="#d8e0d8" stroke-width="1.1"/>',
+    '</svg>',
+].join('');
+
 const SPLASH_COLORS = {
     sky: '#161c22', road: '#1b2229', edge: '#2a343c', ink: '#d8e0d8',
     dim: '#8a968a', accent: '#e8b52d', dark: '#0c0f12', red: '#d23c2a',
@@ -302,7 +317,12 @@ export function mountScreens(hooks = {}) {
     const dmgTrack = el('div', 'dmg-track');
     dmgTrack.append(dmgFill);
     dmgEl.append(el('span', 'hud-label', 'damage'), dmgTrack);
-    hud.append(lapEl, posEl, speedEl, dmgEl);
+    // Explains a teleport: the gap rule pulls a car back off-screen.
+    const carMark = el('div', 'hud-item hud-car');
+    carMark.hidden = true;
+    carMark.innerHTML = CAR_GLYPH + '<span class="car-mark-text">behind</span>';
+    let carMarkTimer = null;
+    hud.append(lapEl, posEl, speedEl, dmgEl, carMark);
 
     const countdown = el('div', 'countdown');
     countdown.hidden = true;
@@ -342,6 +362,8 @@ export function mountScreens(hooks = {}) {
             notice.hidden = true;
             clearTimeout(lapTimer);
             lapPop.hidden = true;
+            clearTimeout(carMarkTimer);
+            carMark.hidden = true;
         }
     }
 
@@ -391,6 +413,15 @@ export function mountScreens(hooks = {}) {
         notice.hidden = false;
         noticeTimer = setTimeout(() => {
             notice.hidden = true;
+        }, seconds * 1000);
+    }
+
+    function setCarMark(color, seconds = 2.5) {
+        clearTimeout(carMarkTimer);
+        carMark.style.color = color || '#d8e0d8';
+        carMark.hidden = false;
+        carMarkTimer = setTimeout(() => {
+            carMark.hidden = true;
         }, seconds * 1000);
     }
 
@@ -475,6 +506,7 @@ export function mountScreens(hooks = {}) {
         setHud,
         setCountdown,
         setNotice,
+        setCarMark,
         showLap,
         showFinish,
         options: opts,
@@ -484,6 +516,7 @@ export function mountScreens(hooks = {}) {
             clearTimeout(noticeTimer);
             clearTimeout(lapTimer);
             clearTimeout(confettiTimer);
+            clearTimeout(carMarkTimer);
         },
     };
 }
