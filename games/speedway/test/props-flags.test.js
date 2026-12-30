@@ -36,6 +36,21 @@ function flagTrack60() {
     return { tileSize: 8, props };
 }
 
+// One wedge cell: the road climbs north to 4 m, so cell (3,3) at 2 m is a
+// ramp and renders as a wedge from 2 m down to its 0 m southern neighbour.
+function rampTrack() {
+    const cols = 8;
+    const rows = 8;
+    const tiles = new Array(cols * rows).fill(1); // road
+    const elev = new Array(cols * rows).fill(0);
+    elev[2 * cols + 3] = 4;
+    elev[3 * cols + 3] = 2;
+    return {
+        tileSize: 8, cols, rows, tiles, elev,
+        props: [{ tile: 16, x: 3.5, y: 3.5, rot: 0 }],
+    };
+}
+
 const byName = (scenery) =>
     Object.fromEntries(scenery.group.children.map((m) => [m.name, m]));
 
@@ -101,6 +116,20 @@ test('update rewrites pennant and bush instance matrices', () => {
     for (const c of [...pennant, ...blobA, ...blobB]) {
         assert.ok(finite(c.e), 'matrix elements finite');
     }
+    scenery.dispose();
+});
+
+test('a flag on a ramp cell stands on the wedge, not on the flat cell top', () => {
+    const scenery = buildScenery(rampTrack());
+    const pennant = record(byName(scenery).pennant);
+    scenery.update(0);
+    assert.equal(pennant.length, 1);
+    // Wedge corners [2, 2, 0, 0]: at the cell centre the rendered surface
+    // is 1 m, while the flat cell elevation says 2 - a pole left hanging a
+    // metre in the air is the "flags standing in air" defect.
+    const y = pennant[0].e[13];
+    assert.ok(Math.abs(y - (1 + 2.3)) < 1e-6,
+        `pennant pivot y ${y} is not the wedge surface (1) + 2.3`);
     scenery.dispose();
 });
 

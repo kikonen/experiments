@@ -384,3 +384,20 @@ export function cornerHeights(track, col, row) {
     const f = footElev(track, id, col - 1, row, e);
     return [f, e, e, f];
 }
+
+// Height of the RENDERED top surface at a world point: the cell's flat
+// level on box/tunnel cells, the sloped wedge quad on ramp cells. Scenery
+// stands on this. rideHeight's legacy cellTilt path is a different model
+// and disagrees with the block render on ramps.
+export function topAt(track, wx, wz) {
+    const ts = track.tileSize;
+    const col = Math.floor(wx / ts);
+    const row = Math.floor(wz / ts);
+    const corners = cornerHeights(track, col, row);
+    if (!corners) return 0;
+    const fx = wx / ts - col;
+    const fz = wz / ts - row;
+    const n = corners[0] + (corners[1] - corners[0]) * fx;
+    const s = corners[3] + (corners[2] - corners[3]) * fx;
+    return n + (s - n) * fz;
+}
