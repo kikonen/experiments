@@ -142,12 +142,18 @@ test('wedge: bottom face closes the block, no NaN anywhere', () => {
         { '0,0': 'wedge' }, { '0,0': [0, 0, 2, 2] },
         { rampAxes: { '0,0': 'ns' } }));
     const side = group(groups, 'side');
-    // 2 trapezoids + 1 bottom quad.
-    assert.equal(side.positions.length, 36);
-    assert.equal(side.indices.length, 18);
+    // 2 trapezoids + bottom + the head cap: the head (south, 2 m) faces
+    // the map edge, i.e. bare ground, so it must be closed.
+    assert.equal(side.positions.length, 48);
+    assert.equal(side.indices.length, 24);
     const bottom = vertsWhere(side, [0, -1, 0]);
     assert.equal(bottom.length, 4);
     for (const p of bottom) assert.equal(p[1], 0);
+    // Head cap spans the south plane from y=0 up to the 2 m edge.
+    const head = vertsWhere(side, [0, 0, 1]).filter((p) => p[2] === TS);
+    assert.equal(head.length, 4);
+    assert.ok(head.some((p) => p[1] === 2));
+    assert.ok(head.some((p) => p[1] === 0));
     // Trapezoids taper from the top edges to y=0: east face tops at 2.
     const east = vertsWhere(side, [1, 0, 0]);
     assert.equal(east.length, 4);
@@ -156,6 +162,24 @@ test('wedge: bottom face closes the block, no NaN anywhere', () => {
     for (const v of flat(groups)) {
         assert.ok(Number.isFinite(v), 'no NaN / Infinity in any array');
     }
+});
+
+// The cap exists to close a head facing bare ground. A head that butts an
+// equal-height block already has its seam closed, so it must add nothing —
+// otherwise every ramp-to-ramp seam on a smooth hill would double up.
+test('a wedge head against an equal block is not capped', () => {
+    const track = fakeTrack(1, 2);
+    const capped = buildTrackBlocks(track, hooks(
+        { '0,0': 'wedge' }, { '0,0': [0, 0, 2, 2] },
+        { rampAxes: { '0,0': 'ns' } }));
+    const butted = buildTrackBlocks(track, hooks(
+        { '0,0': 'wedge', '0,1': 'box' },
+        { '0,0': [0, 0, 2, 2], '0,1': [2, 2, 2, 2] },
+        { rampAxes: { '0,0': 'ns' } }));
+    const onPlane = (groups) => vertsWhere(group(groups, 'side'), [0, 0, 1])
+        .filter((p) => p[2] === TS).length;
+    assert.equal(onPlane(capped), 4, 'head over ground is capped');
+    assert.equal(onPlane(butted), 0, 'head against a block adds no quad');
 });
 
 test('wedge (ew): north and south faces taper, foot at the west', () => {
@@ -168,8 +192,9 @@ test('wedge (ew): north and south faces taper, foot at the west', () => {
     for (let i = 0; i < side.normals.length; i += 3) {
         normals.add(side.normals.slice(i, i + 3).join(','));
     }
+    // 1,0,0 is the east head cap: ne/se are 2 m and face bare ground.
     assert.deepEqual([...normals].sort(),
-        ['0,0,-1', '0,0,1', '0,-1,0'].sort());
+        ['0,0,-1', '0,0,1', '0,-1,0', '1,0,0'].sort());
     // West edge (foot) at y=0 on the top face.
     const top = group(groups, 'top');
     const west = vertsWhere(top, [0, 1, 0]).filter((p) => p[0] === 0);

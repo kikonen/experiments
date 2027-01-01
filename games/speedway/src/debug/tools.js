@@ -3,7 +3,7 @@
 // so node tests never load this file.
 import { createFlyCam, stepFlyCam, turnFlyCam, flycamDir, flycamLookAt,
     FLY_BOOST } from './flycam.js';
-import { bridgePresets } from './presets.js';
+import { bridgePresets, overviewPreset } from './presets.js';
 import { createDebugPanel } from './panel.js';
 
 const TOGGLE_KEYS = new Set(['F3', 'Backquote']);
@@ -16,6 +16,7 @@ export function createDebugTools({ canvas, getTrack, getRunning,
     onActiveChange }) {
     let cam = null;
     let presets = [];
+    let presetFor = null;   // the track these presets were built from
     let lastPreset = null;
     let active = false;
     let dragging = false;
@@ -31,11 +32,23 @@ export function createDebugTools({ canvas, getTrack, getRunning,
     function enable() {
         const track = getTrack ? getTrack() : null;
         if (!track) return false;
-        if (!presets.length) presets = bridgePresets(track);
-        if (!presets.length) return false;
+        // Presets belong to a track: switching tracks must not leave the
+        // old deck's viewpoints - and the camera parked on one of them -
+        // wired to the new geometry.
+        if (presetFor !== track) {
+            presetFor = track;
+            // The bridge presets need a deck. A flat or merely hilly track
+            // has none and still gets a camera: free-fly needs no preset.
+            presets = bridgePresets(track).concat(overviewPreset(track));
+            cam = null;
+            lastPreset = null;
+        }
         if (!cam) {
             cam = createFlyCam(0, 0, 0);
-            applyPreset(DEFAULT_PRESET);
+            const first = presets[0];
+            const start = presets.some((p) => p.name === DEFAULT_PRESET)
+                ? DEFAULT_PRESET : (first && first.name);
+            if (start) applyPreset(start);
         }
         panel.setPresets(presets);
         panel.markActive(lastPreset);

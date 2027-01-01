@@ -26,13 +26,23 @@ computed from it, so track edits move the viewpoints with the deck.
 Look targets are deliberately off-axis so `flycamLookAt` never
 degenerates (a straight-down aim has no yaw).
 
+`overview` frames the whole grid and is appended on **every** track, so
+a track with no deck — nothing reaching `LEVEL_JOIN`, which is track1
+and track3 — still gets a camera. This was a real gap: `enable()` bailed
+when `bridgePresets` came back empty, so F3 did nothing outside track2.
+Free-fly needs no preset at all; the bridge viewpoints are a
+convenience, never a gate. Presets and the parked camera are rebuilt
+when the track changes, so switching tracks cannot leave the old deck's
+viewpoints aimed at new geometry.
+
 ## Code
 
 - `src/debug/flycam.js` — pure math: `createFlyCam`, `flycamDir`,
   `turnFlyCam`, `flycamLookAt`, `stepFlyCam`. Convention: yaw 0 = -Z,
   yaw+ = right, pitch+ = up; pitch clamped to +/-1.48 rad so `lookAt`
   never lands on the up axis. dt clamped like controls.js.
-- `src/debug/presets.js` — pure: `deckBounds`, `bridgePresets`.
+- `src/debug/presets.js` — pure: `deckBounds`, `bridgePresets`,
+  `overviewPreset`.
 - `src/debug/panel.js` — DOM panel (right-centre; the HUD owns the
   corners).
 - `src/debug/tools.js` — input (keys, drag-look), preset state, and
@@ -43,8 +53,9 @@ degenerates (a straight-down aim has no yaw).
 
 ## Tests
 
-`test/debug.test.js` — 15 pure tests: flycam conventions and clamps,
+`test/debug.test.js` — 18 pure tests: flycam conventions and clamps,
 lookAt round-trips, the track2 deck bbox, no presets on a deck-less
-track, preset sanity. Proof: `tmp/dbg-shots.mjs` (gitignored) verifies
-seam, freeze, F3 toggle, presets and button marking, and captures
-`tmp/dbg-*.jpg`.
+track, the overview pose on every track, preset sanity. Proof:
+`tmp/dbg-check.mjs` (gitignored) arms the camera on all three tracks;
+`tmp/dbg-capshot.mjs` aims it at a capped wedge head for the low-angle
+shots. Both capture `tmp/dbg-*.jpg`.

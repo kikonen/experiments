@@ -5,6 +5,7 @@ import { VERSION } from '../version.js';
 const TRACKS = [
     ['track1', 'Sandpit Ring'],
     ['track2', 'Overpass Eight'],
+    ['track3', 'Gravel Ridge'],
 ];
 const CAR_COLORS = [
     '#d23c2a', '#2a7bd2', '#3aa655', '#e8b52d', '#8a4fd3', '#e07b28',
