@@ -81,12 +81,54 @@ function boxSides(m, x0, x1, z0, z1, hs) {
         [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
 }
 
+// A wedge omits the two faces ALONG its ramp axis. That is sound only while
+// cornerHeights drops the foot to the neighbour's height and the head meets
+// another block at a shared top edge; against bare ground the head is a
+// hole. Each cap closes one omitted face from the neighbour's edge up to
+// this cell's, and stays silent when the seam is already closed, so a track
+// whose wedges all butt into blocks gains no geometry at all.
+const CAP_EPS = 0.01;
+
+// nb is the neighbour's own cornerHeights on the shared edge, or null for
+// ground. Bottoms clamp to the cell's own height so a cap can never invert.
+function capN(m, x0, x1, z, hA, hB, nb) {
+    const bA = nb ? Math.min(nb[3], hA) : 0;
+    const bB = nb ? Math.min(nb[2], hB) : 0;
+    if (hA - bA <= CAP_EPS && hB - bB <= CAP_EPS) return;
+    m.quad([x0, hA, z], [x1, hB, z], [x1, bB, z], [x0, bA, z],
+        [0, 0, -1], [0, 1], [1, 1], [1, 0], [0, 0]);
+}
+
+function capS(m, x0, x1, z, hA, hB, nb) {
+    const bA = nb ? Math.min(nb[1], hA) : 0;
+    const bB = nb ? Math.min(nb[0], hB) : 0;
+    if (hA - bA <= CAP_EPS && hB - bB <= CAP_EPS) return;
+    m.quad([x1, hA, z], [x0, hB, z], [x0, bB, z], [x1, bA, z],
+        [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0]);
+}
+
+function capE(m, x, z0, z1, hA, hB, nb) {
+    const bA = nb ? Math.min(nb[0], hA) : 0;
+    const bB = nb ? Math.min(nb[3], hB) : 0;
+    if (hA - bA <= CAP_EPS && hB - bB <= CAP_EPS) return;
+    m.quad([x, hA, z0], [x, hB, z1], [x, bB, z1], [x, bA, z0],
+        [1, 0, 0], [0, 1], [1, 1], [1, 0], [0, 0]);
+}
+
+function capW(m, x, z0, z1, hA, hB, nb) {
+    const bA = nb ? Math.min(nb[1], hA) : 0;
+    const bB = nb ? Math.min(nb[2], hB) : 0;
+    if (hA - bA <= CAP_EPS && hB - bB <= CAP_EPS) return;
+    m.quad([x, hA, z0], [x, bA, z0], [x, bB, z1], [x, hB, z1],
+        [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
+}
+
 // Wedge: top quad carries the ramp heights verbatim (no rigid-plane
 // rotation); the two faces PERPENDICULAR to the ramp axis taper from the
 // top edges down to y=0; a bottom face keeps the block watertight from
-// below. The foot edge (height 0) meets the ground plane; ramp-to-ramp and
-// ramp-to-box seams meet at shared top edges, so no head face is needed.
-function wedgeSides(m, x0, x1, z0, z1, hs, axis) {
+// below. The two faces along the axis are capped only where the neighbour
+// does not already close the seam (see capN..capW).
+function wedgeSides(m, x0, x1, z0, z1, hs, axis, nb) {
     const [hNw, hNe, hSe, hSw] = hs;
     if (axis === 'ns') {
         // East + west trapezoids.
@@ -94,12 +136,16 @@ function wedgeSides(m, x0, x1, z0, z1, hs, axis) {
             [1, 0, 0], [0, 1], [1, 1], [1, 0], [0, 0]);
         m.quad([x0, hNw, z0], [x0, 0, z0], [x0, 0, z1], [x0, hSw, z1],
             [-1, 0, 0], [0, 1], [0, 0], [1, 0], [1, 1]);
+        capN(m, x0, x1, z0, hNw, hNe, nb && nb.n);
+        capS(m, x0, x1, z1, hSe, hSw, nb && nb.s);
     } else {
         // North + south trapezoids.
         m.quad([x0, hNw, z0], [x1, hNe, z0], [x1, 0, z0], [x0, 0, z0],
             [0, 0, -1], [0, 1], [1, 1], [1, 0], [0, 0]);
         m.quad([x1, hSe, z1], [x0, hSw, z1], [x0, 0, z1], [x1, 0, z1],
             [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0]);
+        capE(m, x1, z0, z1, hNe, hSe, nb && nb.e);
+        capW(m, x0, z0, z1, hNw, hSw, nb && nb.w);
     }
     // Bottom at y=0, facing down (winding NW, NE, SE faces -Y).
     m.quad([x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1], DOWN,
@@ -269,8 +315,18 @@ export function buildTrackBlocks(track, h) {
             if (kind === 'wedge') {
                 // A wedge without an axis is a data error; fall back to ns
                 // so the face count stays deterministic.
+                // Neighbour heights close the two faces the wedge omits;
+                // null means bare ground, which a cap must span.
+                const nbHs = (c, r) => (c < 0 || r < 0
+                    || c >= track.cols || r >= track.rows)
+                    ? null : cornerHeights(track, c, r);
                 wedgeSides(side, x0, x1, z0, z1, hs,
-                    rampAxis(track, col, row) || 'ns');
+                    rampAxis(track, col, row) || 'ns', {
+                        n: nbHs(col, row - 1),
+                        s: nbHs(col, row + 1),
+                        e: nbHs(col + 1, row),
+                        w: nbHs(col - 1, row),
+                    });
             } else if (kind === 'tunnel') {
                 const axis = corridorAxis
                     ? corridorAxis(track, col, row)

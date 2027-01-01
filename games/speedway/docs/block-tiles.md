@@ -51,6 +51,12 @@ for physics and mesh. Each elevated cell becomes a closed prism:
   surface (`footElev` in tilemap.js); against anything else it drops to
   the ground, so a foot never stalls as a flat plateau above a lower
   surface.
+- **Head cap** — a wedge omits the two faces ALONG its ramp axis, which
+  is watertight only while the head butts into a block; against bare
+  ground that face is an open hole. `capN/capS/capE/capW` (blocks.js)
+  close it from the neighbour's edge up to this cell's height, and stay
+  silent when the seam is already closed — the `Math.min` clamp means a
+  seam gains at most one cap, so nothing doubles or z-fights.
 - **Data** — the south approach mirrors the north: (24,30) is a road
   wedge, not elevated grass; cols 23-24 share every seam.
 
