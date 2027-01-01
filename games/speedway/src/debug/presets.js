@@ -91,3 +91,24 @@ export function bridgePresets(track) {
     );
     return list;
 }
+
+// A viewpoint that frames the whole grid, for the tracks with no deck to
+// build bridge presets from. Derived from cols/rows/elev rather than a
+// named feature, so it exists on every track and survives edits.
+export function overviewPreset(track) {
+    const TS = track.tileSize;
+    const w = track.cols * TS;
+    const h = track.rows * TS;
+    const cx = w / 2;
+    const cz = h / 2;
+    let top = 0;
+    if (track.elev) {
+        for (const e of track.elev) if (e > top) top = e;
+    }
+    const diag = Math.hypot(w, h);
+    return {
+        name: 'overview',
+        pos: { x: cx - diag * 0.28, y: top + diag * 0.42, z: cz - diag * 0.35 },
+        look: { x: cx, y: top * 0.5, z: cz },
+    };
+}

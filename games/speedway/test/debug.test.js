@@ -6,13 +6,15 @@ import { readFileSync } from 'node:fs';
 import { createFlyCam, flycamDir, stepFlyCam, turnFlyCam, flycamLookAt,
     clampPitch, PITCH_LIMIT, FLY_SPEED, FLY_BOOST }
     from '../src/debug/flycam.js';
-import { bridgePresets, deckBounds } from '../src/debug/presets.js';
+import { bridgePresets, deckBounds, overviewPreset }
+    from '../src/debug/presets.js';
 import { loadTrack } from '../src/track/tilemap.js';
 
 const readJson = (name) => JSON.parse(readFileSync(
     new URL(`../src/track/${name}`, import.meta.url), 'utf8'));
 const track2 = loadTrack(readJson('track2.json'));
 const track1 = loadTrack(readJson('track1.json')); // zero-elev control
+const track3 = loadTrack(readJson('track3.json')); // hills, still no deck
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps,
     `${a} !~= ${b}`);
@@ -116,6 +118,41 @@ test('deckBounds finds the overpass deck of track2', () => {
 test('a track without a deck yields no bounds and no presets', () => {
     assert.equal(deckBounds(track1), null);
     assert.deepEqual(bridgePresets(track1), []);
+});
+
+test('track3 is hilly but deck-less, so bridge presets cannot serve it',
+    () => {
+        assert.equal(deckBounds(track3), null);
+        assert.deepEqual(bridgePresets(track3), []);
+    });
+
+test('overviewPreset frames any track, deck or none', () => {
+    for (const [name, t] of [['track1', track1], ['track3', track3]]) {
+        const p = overviewPreset(t);
+        assert.equal(p.name, 'overview');
+        for (const v of [p.pos.x, p.pos.y, p.pos.z,
+                p.look.x, p.look.y, p.look.z]) {
+            assert.ok(Number.isFinite(v), name + ' has a non-finite value');
+        }
+        assert.ok(p.pos.y >= 1, name + ' overview sits too low');
+    }
+});
+
+test('the overview aim round-trips and is never straight down', () => {
+    for (const t of [track1, track2, track3]) {
+        const p = overviewPreset(t);
+        const cam = createFlyCam(p.pos.x, p.pos.y, p.pos.z);
+        flycamLookAt(cam, p.look.x, p.look.y, p.look.z);
+        const d = flycamDir(cam);
+        const tx = p.look.x - p.pos.x;
+        const ty = p.look.y - p.pos.y;
+        const tz = p.look.z - p.pos.z;
+        const len = Math.hypot(tx, ty, tz);
+        near(d.x, tx / len);
+        near(d.y, ty / len);
+        near(d.z, tz / len);
+        assert.ok(Math.abs(d.y) < 0.99, 'overview aims straight down');
+    }
 });
 
 test('bridgePresets covers the bridge from every side', () => {

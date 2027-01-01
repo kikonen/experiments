@@ -358,3 +358,26 @@ One owner per file.
   red/white rails are buildRails() and the dark rectangles buildShadow(),
   both intentional and both on shipped track2, and the slivers persisted
   with `gravel: []`. Docs: docs/block-tiles.md (Head cap).
+
+- 2026-12-31 — Round-13 follow-up (user: "debug camera is not working for
+  some reason, cannot check without it"; then "f3 triggers only in track2
+  with bridge"). Not a track3 regression — the debug camera was never
+  deck-independent. `LEVEL_JOIN` is 4 and track3 tops out at 3 m, so
+  `deckBounds` returned null, `bridgePresets` came back empty, and
+  `enable()` bailed at `if (!presets.length) return false`: no panel, no
+  free-fly, and `?debug=1` never published `window.__speedwayDebug`.
+  track1 was dead the same way; track2 was the only track that worked.
+
+  `overviewPreset(track)` frames the whole grid from cols/rows/elev and is
+  appended on every track, so a deck-less track still gets a starting
+  viewpoint. Activation no longer depends on presets at all — free-fly
+  needs none — and presets plus the parked camera are rebuilt when the
+  track object changes, which also fixes stale viewpoints surviving a
+  track switch.
+
+  Suite 221/221 (+3 overview tests), smoke green, tmp/dbg-check.mjs arms
+  the camera on all three tracks (track2 keeps 'crossing' as its default
+  and gains an overview button; track1/track3 get overview only).
+  tmp/dbg-capshot.mjs aims it at cell (37,28)'s capped 3 m head for
+  low-angle proof; fresh-eyes SHIP on all three — no hole, no sliver, no
+  z-fighting, clean base contact. Docs: docs/debug-camera.md.
