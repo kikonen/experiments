@@ -46,6 +46,41 @@ function indexUnder(cells, cols) {
     return map;
 }
 
+const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+// An ISOLATED PEAK: an elevated surface cell strictly higher than every
+// same-tile neighbour within LEVEL_JOIN. Its two gradients cancel, so
+// rampAxis bails, blockKind says 'box', and the cell renders flat at its own
+// height while the wedges either side only reach the neighbours' heights -
+// a cliff on each side, and rideHeight steps by the difference. A dip is
+// fine: a descending wedge drops its foot onto the neighbour the box already
+// sits on. Widen a summit to two cells and the problem disappears.
+function isolatedPeaks(tiles, elev, cols, rows) {
+    const found = [];
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const h = elev[r * cols + c];
+            if (h <= 0) continue;
+            const id = tiles[r * cols + c];
+            if (!TILE_DEFS[id].surface) continue;
+            let near = 0;
+            let highest = true;
+            for (const [dc, dr] of NEIGHBOURS) {
+                const nc = c + dc;
+                const nr = r + dr;
+                if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+                const ni = nr * cols + nc;
+                if (tiles[ni] !== id) continue;
+                if (Math.abs(elev[ni] - h) >= LEVEL_JOIN) continue;
+                near++;
+                if (elev[ni] >= h) highest = false;
+            }
+            if (near && highest) found.push([c, r, h]);
+        }
+    }
+    return found;
+}
+
 export function loadTrack(json) {
     if (!json || typeof json !== 'object') bad('track is not an object');
     const { cols, rows, tiles, tileSize } = json;
@@ -86,6 +121,16 @@ export function loadTrack(json) {
         }
         if (cps[i].h !== undefined && !isNum(cps[i].h)) {
             bad(`checkpoints[${i}].h must be a finite number`);
+        }
+    }
+    if (elev) {
+        const peaks = isolatedPeaks(tiles, elev, cols, rows);
+        if (peaks.length) {
+            const [c, r, h] = peaks[0];
+            bad(`isolated peak at (${c}, ${r}) = ${h} m: a surface cell higher `
+                + 'than every same-tile neighbour has no gradient, so it '
+                + 'renders as a flat box and steps the ride height. Widen the '
+                + `summit to two cells (${peaks.length} found)`);
         }
     }
     let props = json.props || [];
